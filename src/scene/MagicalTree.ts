@@ -205,16 +205,16 @@ export class MagicalTree {
   private createFoliageMaterial(): THREE.MeshPhysicalMaterial {
     const mat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      roughness: 0.27,
-      metalness: 0.06,
-      clearcoat: 0.88,
-      clearcoatRoughness: 0.14,
-      iridescence: this.quality.enableTreeIridescence ? 0.72 : 0.0,
+      roughness: 0.36,
+      metalness: 0.08,
+      clearcoat: 0.56,
+      clearcoatRoughness: 0.26,
+      iridescence: this.quality.enableTreeIridescence ? 0.68 : 0.0,
       iridescenceIOR: 1.38,
       iridescenceThicknessRange: [180, 480],
-      sheen: this.quality.enableTreeSheen ? 0.7 : 0.0,
-      sheenRoughness: 0.42,
-      sheenColor: new THREE.Color(0xdcb0ff)
+      sheen: this.quality.enableTreeSheen ? 0.62 : 0.0,
+      sheenRoughness: 0.46,
+      sheenColor: new THREE.Color(0xcfa0ff)
     });
 
     mat.onBeforeCompile = (shader) => {
@@ -280,9 +280,9 @@ export class MagicalTree {
           float rimHighlightBand = smoothstep(0.12, 0.24, localY) * (1.0 - smoothstep(0.24, 0.62, localY));
           tierColor = mix(tierColor, uRimColor, rimHighlightBand * 0.32 + globalY * 0.24);
 
-          // Analytical overhang + flute crevice ambient occlusion boost
-          float analyticalAO = mix(0.36, 1.0, smoothstep(0.02, 0.26, localY));
-          analyticalAO *= mix(0.84, 1.0, fluteCrease * 0.5 + 0.5);
+          // Analytical overhang + flute crevice ambient occlusion boost (deeper contrast)
+          float analyticalAO = mix(0.22, 1.0, smoothstep(0.03, 0.30, localY));
+          analyticalAO *= mix(0.76, 1.0, fluteCrease * 0.5 + 0.5);
           diffuseColor.rgb *= tierColor * analyticalAO;
           `
         )
@@ -356,8 +356,9 @@ export class MagicalTree {
           const b = a + 1;
           const c = (iy + 1) * rowStride + ix;
           const d = c + 1;
-          indices.push(a, b, d);
-          indices.push(a, d, c);
+          // Outward-facing CCW winding (a->d->b and a->c->d)
+          indices.push(a, d, b);
+          indices.push(a, c, d);
         }
       }
 

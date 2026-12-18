@@ -32,7 +32,7 @@ export class SceneManager {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.maxPixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.24;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = quality.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -63,56 +63,56 @@ export class SceneManager {
 
     this.envRenderTarget = this.buildProceduralEnvironment();
     this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 1.15;
+    this.scene.environmentIntensity = 0.62;
 
-    // Key light (sculpted upper-front-left studio key)
-    this.keyLight = new THREE.DirectionalLight(MOODS.amatista.keyLight, 2.85);
-    this.keyLight.position.set(5.8, 9.8, 7.0);
+    // Key light (sculpted upper-front-left studio key for crisp shadows & velvety contrast)
+    this.keyLight = new THREE.DirectionalLight(0xfff1dc, 2.25);
+    this.keyLight.position.set(6.2, 10.2, 5.8);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
-    this.keyLight.shadow.camera.left = -5.2;
-    this.keyLight.shadow.camera.right = 5.2;
-    this.keyLight.shadow.camera.top = 6.2;
-    this.keyLight.shadow.camera.bottom = -2.2;
-    this.keyLight.shadow.camera.near = 1.0;
-    this.keyLight.shadow.camera.far = 24.0;
-    this.keyLight.shadow.bias = -0.00035;
-    this.keyLight.shadow.normalBias = 0.025;
-    this.keyLight.shadow.radius = quality.softShadows ? 3.2 : 2.0;
+    this.keyLight.shadow.camera.left = -4.2;
+    this.keyLight.shadow.camera.right = 4.2;
+    this.keyLight.shadow.camera.top = 5.8;
+    this.keyLight.shadow.camera.bottom = -1.2;
+    this.keyLight.shadow.camera.near = 1.5;
+    this.keyLight.shadow.camera.far = 22.0;
+    this.keyLight.shadow.bias = -0.00025;
+    this.keyLight.shadow.normalBias = 0.022;
+    this.keyLight.shadow.radius = quality.softShadows ? 2.6 : 1.8;
     this.scene.add(this.keyLight);
 
     // Back-left luminous rim light for crisp silhouette separation
-    this.rimLight = new THREE.DirectionalLight(MOODS.amatista.rimLight, 2.4);
-    this.rimLight.position.set(-6.2, 5.8, -5.5);
+    this.rimLight = new THREE.DirectionalLight(MOODS.amatista.rimLight, 2.2);
+    this.rimLight.position.set(-6.4, 5.6, -5.8);
     this.scene.add(this.rimLight);
 
-    // Warm champagne fill from lower-right-back
-    this.fillLight = new THREE.DirectionalLight(0xffe1b8, 1.08);
-    this.fillLight.position.set(4.8, 2.8, -3.6);
+    // Subtle warm champagne fill so shadow side keeps deep velvety jewel tones
+    this.fillLight = new THREE.DirectionalLight(0xffdcb0, 0.5);
+    this.fillLight.position.set(4.8, 2.6, -3.8);
     this.scene.add(this.fillLight);
 
-    // Soft atmospheric hemisphere fill with subtle emerald ground bounce
+    // Atmospheric hemisphere fill kept restrained for strong contrast & overhangs
     this.hemiLight = new THREE.HemisphereLight(
       MOODS.amatista.hemiSky,
-      MOODS.amatista.hemiGround,
-      1.08
+      0x10051f,
+      0.52
     );
     this.scene.add(this.hemiLight);
 
     // Practical star topper light washing upper crown in warm gold
-    this.starPointLight = new THREE.PointLight(0xffe4ad, 4.5, 10.5, 1.65);
+    this.starPointLight = new THREE.PointLight(0xffe4ad, 3.8, 9.5, 1.8);
     this.starPointLight.position.set(0, 4.95, 0);
     this.scene.add(this.starPointLight);
 
-    // Dynamic orbiting canopy practical lights
-    const canopyColors = [0xc878ff, 0xff7ae6, 0x6dffb5];
+    // Dynamic orbiting canopy practical lights (royal violet/magenta tones, never muddy cyan)
+    const canopyColors = [0xc26eff, 0xff6ee0, 0x8f6bff];
     const lightCount = Math.min(canopyColors.length, Math.max(0, quality.canopyLightCount));
     for (let i = 0; i < lightCount; i++) {
       const pLight = new THREE.PointLight(
         canopyColors[i],
-        quality.isMobile ? 2.45 : 2.0,
-        quality.isMobile ? 7.2 : 6.4,
-        1.7
+        quality.isMobile ? 1.55 : 1.45,
+        quality.isMobile ? 6.2 : 5.8,
+        1.85
       );
       this.canopyLights.push(pLight);
       this.scene.add(pLight);
@@ -128,13 +128,13 @@ export class SceneManager {
   } {
     const aspect = width / Math.max(1, height);
     if (aspect < 0.78) {
-      // Portrait mobile: pull back gently and lift view slightly above bottom HUD card
+      // Portrait mobile: generous framing with clean breathing room above bottom HUD
       return {
         key: 'portrait',
         targetX: 0.0,
-        targetY: 1.98,
-        camY: 3.92,
-        distance: 12.6
+        targetY: 1.62,
+        camY: 4.15,
+        distance: 14.0
       };
     }
     if (width <= 900) {
@@ -180,13 +180,13 @@ export class SceneManager {
       envScene.add(mesh);
     };
 
-    // Softbox studio panels for rich glossy reflections on baubles, clearcoat tiers, crystal star, and subtle green meadow bounce
-    addPanel(0xfff3de, 4.0, 8.0, 9.5, [8, 9, 8]);
-    addPanel(0xcf94ff, 3.3, 8.5, 7.2, [-9, 5, 5]);
-    addPanel(0xff7ce3, 3.1, 6.8, 8.2, [-6, 6, -9]);
-    addPanel(0xa47cff, 2.5, 9.5, 5.4, [7, 4, -8]);
-    addPanel(0xf3e4ff, 2.8, 6.5, 6.5, [0, 12, 0], [0, 0, 0]);
-    addPanel(0x2bff8c, 1.5, 16.0, 16.0, [0, -7, 0], [0, 0, 0]);
+    // Softbox studio panels for rich glossy reflections without washing out royal violet contrast
+    addPanel(0xfff1dc, 3.4, 7.2, 8.8, [8, 9, 8]);
+    addPanel(0xc88cff, 2.8, 7.8, 6.8, [-9, 5, 5]);
+    addPanel(0xff74e0, 2.5, 6.4, 7.6, [-6, 6, -9]);
+    addPanel(0x8e64f5, 1.9, 8.5, 4.8, [7, 4, -8]);
+    addPanel(0xebd8ff, 2.2, 5.8, 5.8, [0, 12, 0], [0, 0, 0]);
+    addPanel(0x165e36, 0.42, 12.0, 12.0, [0, -8, 0], [0, 0, 0]);
 
     const rt = pmrem.fromScene(envScene, 0.045);
     envScene.traverse((obj) => {
@@ -228,7 +228,7 @@ export class SceneManager {
     this.controls.update();
 
     // Gentle star shimmer
-    this.starPointLight.intensity = 4.2 + Math.sin(elapsed * 2.6) * 0.48 + Math.sin(elapsed * 5.7) * 0.22;
+    this.starPointLight.intensity = 3.6 + Math.sin(elapsed * 2.6) * 0.42 + Math.sin(elapsed * 5.7) * 0.18;
 
     // Slowly orbit magical canopy fill lights around the tree
     for (let i = 0; i < this.canopyLights.length; i++) {
@@ -237,7 +237,7 @@ export class SceneManager {
       const y = 1.45 + i * 0.95 + Math.sin(elapsed * 0.9 + i) * 0.22;
       const radius = 2.15 - i * 0.3;
       light.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
-      light.intensity = 1.85 + Math.sin(elapsed * 1.7 + i * 2.1) * 0.4;
+      light.intensity = 1.35 + Math.sin(elapsed * 1.7 + i * 2.1) * 0.3;
     }
   }
 

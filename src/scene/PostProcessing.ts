@@ -142,9 +142,9 @@ export class PostProcessingPipeline {
 
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, Math.floor(bufW * quality.bloomScale)), Math.max(1, Math.floor(bufH * quality.bloomScale))),
-      0.46, // strength
-      0.58, // radius
-      0.84  // threshold (selective HDR bloom)
+      0.38, // strength (tight crisp glow, zero milky haze)
+      0.52, // radius
+      0.88  // threshold (selective HDR bloom)
     );
     this.composer.addPass(this.bloomPass);
 

@@ -220,20 +220,20 @@ export class GlowingGrass {
         varying float vPulse;
 
         void main() {
-          vec3 rootCol = vec3(0.03, 0.18, 0.09);
-          vec3 midCol  = vec3(0.09, 0.68, 0.32);
-          vec3 tipCol  = vec3(0.42, 1.0, 0.58);
+          vec3 rootCol = vec3(0.015, 0.09, 0.04);
+          vec3 midCol  = vec3(0.06, 0.50, 0.22);
+          vec3 tipCol  = vec3(0.30, 0.96, 0.48);
 
-          vec3 base = mix(rootCol, midCol, smoothstep(0.05, 0.58, vTip));
-          base = mix(base, tipCol, smoothstep(0.45, 1.0, vTip));
+          vec3 base = mix(rootCol, midCol, smoothstep(0.08, 0.62, vTip));
+          base = mix(base, tipCol, smoothstep(0.50, 1.0, vTip));
 
-          // Bioluminescent green tip illumination (subtle HDR boost triggers soft bloom)
-          float glowMask = smoothstep(0.28, 1.0, vTip);
+          // Bioluminescent green tip illumination (rich emerald contrast, subtle HDR bloom)
+          float glowMask = smoothstep(0.36, 1.0, vTip);
           float shimmer = 0.85 + 0.15 * sin(vSeed * 19.0);
-          vec3 emissive = vec3(0.18, 1.22, 0.52) * glowMask * (0.48 + 0.72 * vGlow) * shimmer;
-          emissive += vec3(0.32, 1.35, 0.74) * glowMask * vPulse * 0.65;
+          vec3 emissive = vec3(0.10, 0.95, 0.38) * glowMask * (0.42 + 0.68 * vGlow) * shimmer;
+          emissive += vec3(0.24, 1.25, 0.62) * glowMask * vPulse * 0.65;
 
-          vec3 col = base * (0.72 + 0.45 * vTip) + emissive;
+          vec3 col = base * (0.58 + 0.52 * vTip) + emissive;
 
           // Match scene exponential fog cleanly
           float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
