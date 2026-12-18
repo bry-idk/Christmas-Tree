@@ -250,8 +250,8 @@ export class GlowingGrass {
     const seeds = new Float32Array(count * 4);
     const dummy = new THREE.Object3D();
 
-    const rMin = 2.83;
-    const rMax = 9.0;
+    const rMin = 2.80;
+    const rMax = 10.4;
 
     // Deterministic pseudo-random helper so meadow looks curated every reload
     let s = 9187;
@@ -261,8 +261,8 @@ export class GlowingGrass {
     };
 
     for (let i = 0; i < count; i++) {
-      // Bias slightly denser right around the pedestal edge
-      const u = Math.pow(rand(), 1.38);
+      // Bias denser right around the pedestal edge for a lush enchanted meadow ring
+      const u = Math.pow(rand(), 1.25);
       const radius = rMin + u * (rMax - rMin);
       const angle = rand() * Math.PI * 2;
 
@@ -271,8 +271,8 @@ export class GlowingGrass {
 
       // Taller and slightly lusher closer to pedestal, tapering naturally into fog
       const nearFactor = 1 - u;
-      const height = (0.16 + rand() * 0.34) * (0.65 + nearFactor * 0.65);
-      const width = (0.048 + rand() * 0.052) * (0.78 + nearFactor * 0.35);
+      const height = (0.20 + rand() * 0.42) * (0.68 + nearFactor * 0.65);
+      const width = (0.056 + rand() * 0.062) * (0.8 + nearFactor * 0.35);
 
       dummy.position.set(x, -0.065, z);
       dummy.rotation.set(

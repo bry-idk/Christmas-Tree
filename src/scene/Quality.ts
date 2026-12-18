@@ -88,7 +88,7 @@ export function detectQualityProfile(): QualityProfile {
       burstCount: 84,
       ribbonSteps: 68,
       ribbonTubeSegs: 88,
-      grassCount: 1100
+      grassCount: 2400
     };
   }
 
@@ -128,7 +128,7 @@ export function detectQualityProfile(): QualityProfile {
       burstCount: 120,
       ribbonSteps: 100,
       ribbonTubeSegs: 130,
-      grassCount: 2200
+      grassCount: 4200
     };
   }
 
@@ -167,6 +167,6 @@ export function detectQualityProfile(): QualityProfile {
     burstCount: 160,
     ribbonSteps: 120,
     ribbonTubeSegs: 150,
-    grassCount: 3600
+    grassCount: 6500
   };
 }

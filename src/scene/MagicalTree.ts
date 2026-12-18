@@ -205,16 +205,19 @@ export class MagicalTree {
   private createFoliageMaterial(): THREE.MeshPhysicalMaterial {
     const mat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      roughness: 0.36,
+      roughness: 0.32,
       metalness: 0.08,
-      clearcoat: 0.56,
-      clearcoatRoughness: 0.26,
-      iridescence: this.quality.enableTreeIridescence ? 0.68 : 0.0,
+      clearcoat: 0.62,
+      clearcoatRoughness: 0.22,
+      transparent: true,
+      opacity: 0.74,
+      depthWrite: true,
+      iridescence: this.quality.enableTreeIridescence ? 0.72 : 0.0,
       iridescenceIOR: 1.38,
       iridescenceThicknessRange: [180, 480],
       sheen: this.quality.enableTreeSheen ? 0.62 : 0.0,
-      sheenRoughness: 0.46,
-      sheenColor: new THREE.Color(0xcfa0ff)
+      sheenRoughness: 0.44,
+      sheenColor: new THREE.Color(0xd5a8ff)
     });
 
     mat.onBeforeCompile = (shader) => {
@@ -294,25 +297,38 @@ export class MagicalTree {
           float ndotv = clamp(dot(normalize(vNormal), viewDirW), 0.0, 1.0);
           float fresnel = pow(1.0 - ndotv, 2.75);
 
-          // Subsurface-like enchanted violet rim glow
-          vec3 sssGlow = uGlowColor * fresnel * (0.34 + 0.12 * sin(uTime * 1.2 + vTierData.y * 5.0));
+          // Subtle subsurface-like enchanted violet rim glow + delicate translucent edge lift
+          vec3 sssGlow = uGlowColor * fresnel * (0.48 + 0.14 * sin(uTime * 1.2 + vTierData.y * 5.0));
 
-          // Micro enchanted frost sparkle glints (smooth circular sub-cell diamond pinpoints)
-          vec3 sparkleGrid = vWorldPos * 30.0;
-          vec3 sparkleCell = floor(sparkleGrid);
-          vec3 sparkleLocal = fract(sparkleGrid) - 0.5;
-          float rnd = hash31(sparkleCell);
-          float pinpoint = smoothstep(0.22, 0.0, length(sparkleLocal));
-          float glintPhase = sin(uTime * (2.6 + rnd * 4.2) + rnd * 40.0) * 0.5 + 0.5;
-          float viewSparkle = pow(max(0.0, sin(dot(vWorldPos, viewDirW) * 12.0 + rnd * 25.0)), 10.0);
-          float sparkle = step(0.952, rnd) * pinpoint * glintPhase * (0.45 + 0.95 * viewSparkle);
+          // Layered enchanted micro frost-diamond sparkle glints (much denser & clearer)
+          vec3 fineGrid = vWorldPos * 36.0;
+          vec3 fineCell = floor(fineGrid);
+          vec3 fineLocal = fract(fineGrid) - 0.5;
+          float rnd1 = hash31(fineCell);
+          float pin1 = smoothstep(0.28, 0.02, length(fineLocal));
+          float twinkle1 = 0.32 + 0.68 * (sin(uTime * (2.2 + rnd1 * 4.5) + rnd1 * 42.0) * 0.5 + 0.5);
+          float view1 = 0.55 + 0.85 * pow(max(0.0, sin(dot(vWorldPos, viewDirW) * 11.0 + rnd1 * 23.0)), 4.0);
+          float fineSparkle = step(0.84, rnd1) * pin1 * twinkle1 * view1;
+
+          vec3 starGrid = vWorldPos * 18.5 + vec3(4.1, 2.7, 8.3);
+          vec3 starCell = floor(starGrid);
+          vec3 starLocal = fract(starGrid) - 0.5;
+          float rnd2 = hash31(starCell);
+          float dStar = abs(starLocal.x) + abs(starLocal.y) + abs(starLocal.z);
+          float pin2 = smoothstep(0.26, 0.0, dStar);
+          float twinkle2 = 0.25 + 0.75 * (sin(uTime * (1.9 + rnd2 * 3.8) + rnd2 * 31.0) * 0.5 + 0.5);
+          float starSparkle = step(0.905, rnd2) * pin2 * twinkle2;
+
+          vec3 sparkleColor1 = mix(vec3(1.0, 0.94, 1.0), vec3(0.88, 0.78, 1.0), fract(rnd1 * 5.7));
+          vec3 sparkleColor2 = mix(vec3(1.0, 0.95, 1.0), vec3(1.0, 0.90, 0.68), fract(rnd2 * 7.3));
 
           // Idle subtle ascending aurora shimmer + interactive Magic Pulse wave
           float idleWave = exp(-pow(fract(vTierData.y - uTime * 0.11) - 0.5, 2.0) * 32.0) * 0.18;
           float pulseWave = exp(-pow(vTierData.y - uPulseProgress, 2.0) * 36.0) * uPulseStrength * 1.45;
 
           totalEmissiveRadiance += sssGlow
-            + vec3(1.0, 0.92, 1.0) * sparkle * 1.35
+            + sparkleColor1 * fineSparkle * 1.65
+            + sparkleColor2 * starSparkle * 2.25
             + uGlowColor * (idleWave + pulseWave);
           `
         );
@@ -371,6 +387,7 @@ export class MagicalTree {
       const mesh = new THREE.Mesh(geo, foliageMat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      mesh.renderOrder = 2;
       mesh.name = `tree-tier-${tierIdx}`;
       this.group.add(mesh);
     });
