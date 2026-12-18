@@ -5,6 +5,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import type { QualityProfile } from './Quality';
 
 const FinalAtmosphereShader = {
   uniforms: {
@@ -33,12 +34,18 @@ const FinalAtmosphereShader = {
       vec2 centered = vUv - 0.5;
       float dist = length(centered);
 
-      // Subtle edge-only chromatic aberration
-      vec2 shift = centered * dist * uChromatic;
-      float r = texture2D(tDiffuse, vUv + shift).r;
-      float g = texture2D(tDiffuse, vUv).g;
-      float b = texture2D(tDiffuse, vUv - shift).b;
-      vec3 col = vec3(r, g, b);
+      // Subtle edge-only chromatic aberration (skipped when uChromatic == 0)
+      vec3 col;
+      if (uChromatic > 0.00001) {
+        vec2 shift = centered * dist * uChromatic;
+        col = vec3(
+          texture2D(tDiffuse, vUv + shift).r,
+          texture2D(tDiffuse, vUv).g,
+          texture2D(tDiffuse, vUv - shift).b
+        );
+      } else {
+        col = texture2D(tDiffuse, vUv).rgb;
+      }
 
       // Gentle twilight vignette keeping center crisp and luminous
       float vig = 1.0 - smoothstep(0.42, 0.92, dist) * uVignette;
@@ -60,7 +67,8 @@ export class PostProcessingPipeline {
   public readonly outputPass: OutputPass;
 
   private readonly fxGroups: THREE.Object3D[];
-  private gtaoEnabled = true;
+  private readonly quality: QualityProfile;
+  private gtaoEnabled: boolean;
   private gtaoDebugAO = false;
 
   constructor(
@@ -69,16 +77,21 @@ export class PostProcessingPipeline {
     camera: THREE.PerspectiveCamera,
     fxGroups: THREE.Object3D[],
     width: number,
-    height: number
+    height: number,
+    quality: QualityProfile
   ) {
     this.fxGroups = fxGroups;
+    this.quality = quality;
+    this.gtaoEnabled = quality.enableGTAOByDefault;
+
     const pr = renderer.getPixelRatio();
     const bufW = Math.max(1, Math.floor(width * pr));
     const bufH = Math.max(1, Math.floor(height * pr));
 
+    const samples = renderer.capabilities.isWebGL2 ? quality.useMSAA : 0;
     const rt = new THREE.WebGLRenderTarget(bufW, bufH, {
       type: THREE.HalfFloatType,
-      samples: 4
+      samples
     });
 
     this.composer = new EffectComposer(renderer, rt);
@@ -88,13 +101,15 @@ export class PostProcessingPipeline {
     const renderPass = new RenderPass(scene, camera);
     this.composer.addPass(renderPass);
 
-    this.gtaoPass = new GTAOPass(scene, camera, bufW, bufH);
+    const gtaoW = Math.max(1, Math.floor(bufW * quality.gtaoScale));
+    const gtaoH = Math.max(1, Math.floor(bufH * quality.gtaoScale));
+    this.gtaoPass = new GTAOPass(scene, camera, gtaoW, gtaoH);
     this.gtaoPass.updateGtaoMaterial({
       radius: 0.36,
       distanceExponent: 1.5,
       thickness: 1.0,
       scale: 1.18,
-      samples: 16,
+      samples: quality.gtaoSamples,
       distanceFallOff: 1.0
     });
     this.gtaoPass.updatePdMaterial({
@@ -103,11 +118,12 @@ export class PostProcessingPipeline {
       normalPhi: 3,
       radius: 4,
       radiusExponent: 2,
-      rings: 2,
-      samples: 16
+      rings: quality.gtaoPdRings,
+      samples: quality.gtaoPdSamples
     });
     this.gtaoPass.blendIntensity = 0.85;
     this.gtaoPass.output = GTAOPass.OUTPUT.Default;
+    this.gtaoPass.enabled = this.gtaoEnabled;
 
     // Exclude transparent / additive / skyDome fxGroups during GTAO pre-pass & output
     const originalGtaoRender = this.gtaoPass.render.bind(this.gtaoPass);
@@ -125,18 +141,26 @@ export class PostProcessingPipeline {
     this.composer.addPass(this.gtaoPass);
 
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(width, height),
+      new THREE.Vector2(Math.max(1, Math.floor(bufW * quality.bloomScale)), Math.max(1, Math.floor(bufH * quality.bloomScale))),
       0.46, // strength
       0.58, // radius
       0.84  // threshold (selective HDR bloom)
     );
     this.composer.addPass(this.bloomPass);
 
+    // Re-apply scaled pass sizes because EffectComposer.addPass resets them to full buffer size
+    this.applyScaledPassSizes(width, height, pr);
+
     this.atmospherePass = new ShaderPass(FinalAtmosphereShader);
+    this.atmospherePass.uniforms.uChromatic.value = quality.enableChromatic ? 0.00075 : 0.0;
     this.composer.addPass(this.atmospherePass);
 
     this.outputPass = new OutputPass();
     this.composer.addPass(this.outputPass);
+  }
+
+  public isGTAOEnabled(): boolean {
+    return this.gtaoEnabled;
   }
 
   public setGTAOEnabled(enabled: boolean): void {
@@ -169,9 +193,21 @@ export class PostProcessingPipeline {
     this.bloomPass.strength = strength;
   }
 
+  private applyScaledPassSizes(width: number, height: number, pixelRatio: number): void {
+    const bufW = Math.max(1, Math.floor(width * pixelRatio));
+    const bufH = Math.max(1, Math.floor(height * pixelRatio));
+    const gtaoW = Math.max(1, Math.floor(bufW * this.quality.gtaoScale));
+    const gtaoH = Math.max(1, Math.floor(bufH * this.quality.gtaoScale));
+    this.gtaoPass.setSize(gtaoW, gtaoH);
+    const bloomW = Math.max(1, Math.floor(bufW * this.quality.bloomScale));
+    const bloomH = Math.max(1, Math.floor(bufH * this.quality.bloomScale));
+    this.bloomPass.setSize(bloomW, bloomH);
+  }
+
   public resize(width: number, height: number, pixelRatio: number): void {
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(width, height);
+    this.applyScaledPassSizes(width, height, pixelRatio);
   }
 
   public render(): void {

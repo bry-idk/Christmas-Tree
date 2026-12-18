@@ -32,6 +32,7 @@ body {
   display: block;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   touch-action: none;
   cursor: grab;
 }
@@ -76,18 +77,6 @@ body {
   letter-spacing: -0.02em;
   color: #f8efff;
   text-shadow: 0 2px 18px rgba(178, 108, 255, 0.45);
-}
-
-.brand-badge {
-  font-size: 0.72rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #e4c6ff;
-  background: rgba(162, 92, 255, 0.18);
-  border: 1px solid rgba(212, 166, 255, 0.28);
-  padding: 4px 10px;
-  border-radius: 999px;
-  backdrop-filter: blur(10px);
 }
 
 .top-actions {
@@ -576,16 +565,36 @@ body {
   color: var(--text-muted);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (pointer: coarse) {
   .hud {
-    padding: 18px;
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+      max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+
+  .icon-btn,
+  .pill-btn,
+  .cta-secondary,
+  .restore-hud,
+  .gift-tooltip,
+  .studio-drawer,
+  .modal-backdrop {
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+
+  .icon-btn,
+  .pill-btn,
+  .cta-secondary {
+    background: rgba(18, 9, 36, 0.72);
   }
 
   .studio-drawer {
     top: 68px;
-    right: 18px;
-    left: 18px;
+    right: 16px;
+    left: 16px;
     width: auto;
+    max-height: calc(100dvh - 96px);
+    background: rgba(17, 8, 34, 0.88);
   }
 
   .editorial-card {

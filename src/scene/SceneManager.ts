@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { MOODS, MoodConfig, MoodId } from './Moods';
+import type { QualityProfile } from './Quality';
 
 export class SceneManager {
   public readonly renderer: THREE.WebGLRenderer;
@@ -20,18 +21,21 @@ export class SceneManager {
   private baseFogDensity: number = MOODS.amatista.fogDensity;
   private fogMultiplier = 1.0;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, quality: QualityProfile) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
-      powerPreference: 'high-performance'
+      antialias: !quality.isMobile && quality.useMSAA === 0,
+      powerPreference: 'high-performance',
+      stencil: false
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.maxPixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = quality.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
@@ -64,7 +68,7 @@ export class SceneManager {
     this.keyLight = new THREE.DirectionalLight(MOODS.amatista.keyLight, 2.35);
     this.keyLight.position.set(5.5, 9.5, 6.5);
     this.keyLight.castShadow = true;
-    this.keyLight.shadow.mapSize.set(2048, 2048);
+    this.keyLight.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
     this.keyLight.shadow.camera.left = -5.2;
     this.keyLight.shadow.camera.right = 5.2;
     this.keyLight.shadow.camera.top = 6.2;
@@ -73,7 +77,7 @@ export class SceneManager {
     this.keyLight.shadow.camera.far = 24.0;
     this.keyLight.shadow.bias = -0.00035;
     this.keyLight.shadow.normalBias = 0.025;
-    this.keyLight.shadow.radius = 3.2;
+    this.keyLight.shadow.radius = quality.softShadows ? 3.2 : 2.0;
     this.scene.add(this.keyLight);
 
     // Back-left magenta-violet rim light
@@ -101,8 +105,14 @@ export class SceneManager {
 
     // Dynamic orbiting canopy practical lights
     const canopyColors = [0xc26eff, 0xff6ee0, 0x997eff];
-    for (let i = 0; i < 3; i++) {
-      const pLight = new THREE.PointLight(canopyColors[i], 1.75, 5.8, 1.8);
+    const lightCount = Math.min(canopyColors.length, Math.max(0, quality.canopyLightCount));
+    for (let i = 0; i < lightCount; i++) {
+      const pLight = new THREE.PointLight(
+        canopyColors[i],
+        quality.isMobile ? 2.25 : 1.75,
+        quality.isMobile ? 6.4 : 5.8,
+        1.8
+      );
       this.canopyLights.push(pLight);
       this.scene.add(pLight);
     }
@@ -160,6 +170,10 @@ export class SceneManager {
   public setFogMultiplier(mult: number): void {
     this.fogMultiplier = mult;
     this.fog.density = this.baseFogDensity * this.fogMultiplier;
+  }
+
+  public requestShadowUpdate(): void {
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   public update(elapsed: number): void {

@@ -1,125 +1,81 @@
-import { createClient, RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import type { GiftData, GiftStyleId } from '../scene/PedestalAndGifts';
 
 export interface StoredGift extends GiftData {
   createdAt?: string;
 }
 
-interface GiftRow {
-  id: string;
-  sender: string;
-  message: string;
-  style: GiftStyleId;
-  created_at: string;
+const STORAGE_KEY = 'arbol-de-bry:gifts:v1';
+
+const STARTER_GIFTS: StoredGift[] = [
+  {
+    id: 'seed-1',
+    sender: 'Luna',
+    message: 'Que la magia ilumine tus noches de invierno.',
+    style: 'amatista'
+  },
+  {
+    id: 'seed-2',
+    sender: 'Astrid',
+    message: 'Deseos dorados bajo el abeto amatista.',
+    style: 'oro'
+  },
+  {
+    id: 'seed-3',
+    sender: 'Orion',
+    message: 'Paz, estrellas y sueños cumplidos.',
+    style: 'medianoche'
+  }
+];
+
+function isValidStyle(value: unknown): value is GiftStyleId {
+  return value === 'amatista' || value === 'oro' || value === 'medianoche' || value === 'rosa';
 }
 
 export class GiftService {
-  private readonly client: SupabaseClient | null;
-  private channel: RealtimeChannel | null = null;
-
-  public readonly isConfigured: boolean;
-
-  constructor() {
-    const url = import.meta.env.VITE_SUPABASE_URL?.trim();
-    const key = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
-
-    if (url && key) {
-      this.client = createClient(url, key);
-      this.isConfigured = true;
-    } else {
-      this.client = null;
-      this.isConfigured = false;
+  public loadGifts(): StoredGift[] {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        return STARTER_GIFTS.map((gift) => ({ ...gift }));
+      }
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) {
+        return STARTER_GIFTS.map((gift) => ({ ...gift }));
+      }
+      const valid = parsed.filter(
+        (item): item is StoredGift =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof (item as StoredGift).id === 'string' &&
+          typeof (item as StoredGift).sender === 'string' &&
+          typeof (item as StoredGift).message === 'string' &&
+          isValidStyle((item as StoredGift).style)
+      );
+      return valid.length > 0 ? valid : STARTER_GIFTS.map((gift) => ({ ...gift }));
+    } catch {
+      return STARTER_GIFTS.map((gift) => ({ ...gift }));
     }
   }
 
-  public async fetchAllGifts(): Promise<StoredGift[]> {
-    if (!this.client) return [];
-
-    const { data, error } = await this.client
-      .from('gifts')
-      .select('id, sender, message, style, created_at')
-      .order('created_at', { ascending: true })
-      .limit(120);
-
-    if (error) {
-      throw new Error(error.message);
+  public saveGifts(gifts: StoredGift[]): void {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(gifts.slice(-120)));
+    } catch {
+      // Ignore storage quota or privacy-mode errors
     }
-
-    return (data as GiftRow[]).map((row) => ({
-      id: row.id,
-      sender: row.sender,
-      message: row.message,
-      style: row.style,
-      createdAt: row.created_at
-    }));
   }
 
-  public async createGift(input: {
+  public createGift(input: {
     sender: string;
     message: string;
     style: GiftStyleId;
-  }): Promise<StoredGift> {
-    if (!this.client) {
-      return {
-        id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        sender: input.sender,
-        message: input.message,
-        style: input.style,
-        createdAt: new Date().toISOString()
-      };
-    }
-
-    const { data, error } = await this.client
-      .from('gifts')
-      .insert({
-        sender: input.sender,
-        message: input.message,
-        style: input.style
-      })
-      .select('id, sender, message, style, created_at')
-      .single();
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    const row = data as GiftRow;
+  }): StoredGift {
     return {
-      id: row.id,
-      sender: row.sender,
-      message: row.message,
-      style: row.style,
-      createdAt: row.created_at
+      id: `gift-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      sender: input.sender.trim().slice(0, 28) || 'Anónimo',
+      message: input.message.trim().slice(0, 120) || 'Feliz invierno mágico.',
+      style: input.style,
+      createdAt: new Date().toISOString()
     };
-  }
-
-  public subscribeToNewGifts(onGift: (gift: StoredGift) => void): void {
-    if (!this.client) return;
-
-    this.channel = this.client
-      .channel('gifts-realtime')
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'gifts' },
-        (payload) => {
-          const row = payload.new as Partial<GiftRow> | undefined;
-          if (!row?.id || !row.sender || !row.message || !row.style) return;
-          onGift({
-            id: row.id,
-            sender: row.sender,
-            message: row.message,
-            style: row.style,
-            createdAt: row.created_at
-          });
-        }
-      )
-      .subscribe();
-  }
-
-  public dispose(): void {
-    if (this.channel && this.client) {
-      void this.client.removeChannel(this.channel);
-      this.channel = null;
-    }
   }
 }

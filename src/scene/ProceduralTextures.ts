@@ -58,8 +58,7 @@ export interface MoonstoneTextures {
   bumpMap: THREE.CanvasTexture;
 }
 
-export function createMoonstoneTextures(): MoonstoneTextures {
-  const size = 1024;
+export function createMoonstoneTextures(size = 512, octaves = 3, anisotropy = 4): MoonstoneTextures {
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = size;
   colorCanvas.height = size;
@@ -88,8 +87,8 @@ export function createMoonstoneTextures(): MoonstoneTextures {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const n1 = fbmTileable(u, v, 5, 4);
-      const n2 = fbmTileable(u + n1 * 0.25, v - n1 * 0.22, 8, 4);
+      const n1 = fbmTileable(u, v, 5, octaves);
+      const n2 = fbmTileable(u + n1 * 0.25, v - n1 * 0.22, 8, octaves);
       const vein = Math.pow(1.0 - Math.abs(Math.sin((u * 3.0 + v * 2.0 + n2 * 2.4) * Math.PI)), 6.0);
 
       // Deep indigo-plum slate base with luminous lavender-silver marble swirls
@@ -132,10 +131,12 @@ export function createMoonstoneTextures(): MoonstoneTextures {
     { fill: 'rgba(232, 218, 255, 0.28)', rough: 'rgba(48,48,48,0.75)' }
   ];
 
-  for (let i = 0; i < 650; i++) {
+  const chipCount = Math.round(650 * (size / 1024));
+  const sizeScale = size / 1024;
+  for (let i = 0; i < chipCount; i++) {
     const cx = rand() * size;
     const cy = rand() * size;
-    const radius = 1.6 + rand() * 5.2;
+    const radius = (1.6 + rand() * 5.2) * sizeScale;
     const sides = 4 + Math.floor(rand() * 3);
     const rot = rand() * Math.PI * 2;
     const pal = chipPalettes[Math.floor(rand() * chipPalettes.length)];
@@ -174,15 +175,15 @@ export function createMoonstoneTextures(): MoonstoneTextures {
   const map = new THREE.CanvasTexture(colorCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = 8;
+  map.anisotropy = anisotropy;
 
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.anisotropy = 8;
+  roughnessMap.anisotropy = anisotropy;
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.anisotropy = 8;
+  bumpMap.anisotropy = anisotropy;
 
   return { map, roughnessMap, bumpMap };
 }
@@ -193,8 +194,7 @@ export interface BarkTextures {
   emissiveMap: THREE.CanvasTexture;
 }
 
-export function createBarkTextures(): BarkTextures {
-  const size = 512;
+export function createBarkTextures(size = 256, octaves = 3): BarkTextures {
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = size;
   colorCanvas.height = size;
@@ -219,7 +219,7 @@ export function createBarkTextures(): BarkTextures {
     for (let x = 0; x < size; x++) {
       const u = x / size;
       const flute = Math.sin((u * 14 + Math.sin(v * Math.PI * 2) * 0.25) * Math.PI * 2) * 0.5 + 0.5;
-      const grain = fbmTileable(u * 2.0, v * 0.75, 8, 4);
+      const grain = fbmTileable(u * 2.0, v * 0.75, 8, octaves);
       const ridge = flute * 0.65 + grain * 0.35;
 
       // Dark obsidian-plum enchanted wood
@@ -267,8 +267,7 @@ export function createBarkTextures(): BarkTextures {
   return { map, bumpMap, emissiveMap };
 }
 
-export function createSparkleSpriteTexture(): THREE.CanvasTexture {
-  const size = 128;
+export function createSparkleSpriteTexture(size = 64): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -287,6 +286,7 @@ export function createSparkleSpriteTexture(): THREE.CanvasTexture {
   // Subtle 4-point star flare core
   ctx.save();
   ctx.translate(half, half);
+  const flareHalfThick = Math.max(1.2, size * 0.02);
   for (let i = 0; i < 2; i++) {
     ctx.rotate(Math.PI / 2);
     const flare = ctx.createLinearGradient(-half * 0.8, 0, half * 0.8, 0);
@@ -296,7 +296,7 @@ export function createSparkleSpriteTexture(): THREE.CanvasTexture {
     flare.addColorStop(0.55, 'rgba(255,245,255,0.22)');
     flare.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = flare;
-    ctx.fillRect(-half * 0.8, -2.5, size * 0.8, 5);
+    ctx.fillRect(-half * 0.8, -flareHalfThick, size * 0.8, flareHalfThick * 2);
   }
   ctx.restore();
 

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createMoonstoneTextures } from './ProceduralTextures';
 import { MOODS, MoodId } from './Moods';
+import type { QualityProfile } from './Quality';
 
 export const PEDESTAL_TOP_Y = 0.24;
 
@@ -68,12 +69,20 @@ export class PedestalAndGifts {
     uPulseStrength: { value: number };
   };
 
-  private readonly crystalMeshes: THREE.Mesh[] = [];
+  private crystalMaterial!: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
   private readonly animatedGifts: AnimatedGift[] = [];
   private readonly giftSlots: Array<{ x: number; z: number; rotY: number; scale: number }> = [];
+  private readonly quality: QualityProfile;
+  private readonly giftBoxMats = new Map<GiftStyleId, THREE.Material>();
+  private readonly giftRibbonMats = new Map<GiftStyleId, THREE.Material>();
+  private readonly bowLoopGeo: THREE.TorusGeometry;
+  private readonly bowKnotGeo: THREE.SphereGeometry;
   private pulseTimer = 0;
 
-  constructor(seedDefaults = true) {
+  constructor(quality: QualityProfile, seedDefaults = true) {
+    this.quality = quality;
+    this.bowLoopGeo = new THREE.TorusGeometry(0.048, 0.014, quality.isMobile ? 6 : 10, quality.isMobile ? 12 : 22);
+    this.bowKnotGeo = new THREE.SphereGeometry(0.024, quality.isMobile ? 8 : 12, quality.isMobile ? 8 : 12);
     this.runeUniforms = {
       uTime: { value: 0 },
       uColor: { value: MOODS.amatista.runeColor.clone() },
@@ -144,7 +153,11 @@ export class PedestalAndGifts {
     this.pulseTimer = 1.0;
   }
 
-  public update(elapsed: number, delta: number): void {
+  public hasActiveDrop(): boolean {
+    return this.animatedGifts.some((g) => g.isDropping);
+  }
+
+  public update(elapsed: number, delta: number): boolean {
     this.runeUniforms.uTime.value = elapsed;
     if (this.pulseTimer > 0) {
       this.pulseTimer = Math.max(0, this.pulseTimer - delta * 0.75);
@@ -153,15 +166,15 @@ export class PedestalAndGifts {
       this.runeUniforms.uPulseStrength.value = 0;
     }
 
-    // Subtle crystal breathing shimmer
-    for (let i = 0; i < this.crystalMeshes.length; i++) {
-      const mat = this.crystalMeshes[i].material as THREE.MeshPhysicalMaterial;
-      mat.emissiveIntensity = 0.48 + Math.sin(elapsed * 1.8 + i * 0.9) * 0.16 + this.runeUniforms.uPulseStrength.value * 0.55;
-    }
+    // Subtle crystal breathing shimmer (shared single material!)
+    this.crystalMaterial.emissiveIntensity =
+      0.48 + Math.sin(elapsed * 1.8) * 0.14 + this.runeUniforms.uPulseStrength.value * 0.55;
 
     // Elastic drop animation for newly placed gifts
+    let droppedOrMoving = false;
     for (const g of this.animatedGifts) {
       if (!g.isDropping) continue;
+      droppedOrMoving = true;
       g.animAge += delta;
       const t = Math.min(1, g.animAge / g.animDuration);
       const easeOutBounce = this.easeOutBack(t);
@@ -175,6 +188,7 @@ export class PedestalAndGifts {
         g.isDropping = false;
       }
     }
+    return droppedOrMoving;
   }
 
   private easeOutBack(x: number): number {
@@ -184,23 +198,37 @@ export class PedestalAndGifts {
   }
 
   private buildPedestal(): void {
-    const tex = createMoonstoneTextures();
+    const tex = createMoonstoneTextures(
+      this.quality.moonstoneSize,
+      this.quality.textureOctaves,
+      this.quality.isMobile ? 2 : 4
+    );
     tex.map.repeat.set(2, 2);
     tex.roughnessMap.repeat.set(2, 2);
     tex.bumpMap.repeat.set(2, 2);
 
-    const stoneMat = new THREE.MeshPhysicalMaterial({
-      map: tex.map,
-      roughnessMap: tex.roughnessMap,
-      bumpMap: tex.bumpMap,
-      bumpScale: 0.018,
-      roughness: 0.52,
-      metalness: 0.08,
-      clearcoat: 0.38,
-      clearcoatRoughness: 0.32
-    });
+    const stoneMat = this.quality.isMobile
+      ? new THREE.MeshStandardMaterial({
+          map: tex.map,
+          roughnessMap: tex.roughnessMap,
+          bumpMap: tex.bumpMap,
+          bumpScale: 0.018,
+          roughness: 0.48,
+          metalness: 0.12
+        })
+      : new THREE.MeshPhysicalMaterial({
+          map: tex.map,
+          roughnessMap: tex.roughnessMap,
+          bumpMap: tex.bumpMap,
+          bumpScale: 0.018,
+          roughness: 0.52,
+          metalness: 0.08,
+          clearcoat: 0.38,
+          clearcoatRoughness: 0.32
+        });
 
     // Main beveled top disc using LatheGeometry for smooth chamfered silhouette
+    const discSegs = this.quality.isMobile ? 48 : 80;
     const pts: THREE.Vector2[] = [
       new THREE.Vector2(0.0, 0.02),
       new THREE.Vector2(2.74, 0.02),
@@ -209,7 +237,7 @@ export class PedestalAndGifts {
       new THREE.Vector2(2.71, PEDESTAL_TOP_Y),
       new THREE.Vector2(0.0, PEDESTAL_TOP_Y)
     ];
-    const discGeo = new THREE.LatheGeometry(pts, 96);
+    const discGeo = new THREE.LatheGeometry(pts, discSegs);
     const mainDisc = new THREE.Mesh(discGeo, stoneMat);
     mainDisc.receiveShadow = true;
     mainDisc.castShadow = true;
@@ -221,7 +249,7 @@ export class PedestalAndGifts {
       roughness: 0.45,
       metalness: 0.25
     });
-    const baseStep = new THREE.Mesh(new THREE.CylinderGeometry(2.86, 2.94, 0.09, 96), baseMat);
+    const baseStep = new THREE.Mesh(new THREE.CylinderGeometry(2.86, 2.94, 0.09, discSegs), baseMat);
     baseStep.position.y = -0.02;
     baseStep.receiveShadow = true;
     this.group.add(baseStep);
@@ -231,7 +259,7 @@ export class PedestalAndGifts {
       metalness: 0.9,
       roughness: 0.22
     });
-    const trimRing = new THREE.Mesh(new THREE.TorusGeometry(2.745, 0.012, 10, 96), trimMat);
+    const trimRing = new THREE.Mesh(new THREE.TorusGeometry(2.745, 0.012, 8, discSegs), trimMat);
     trimRing.rotation.x = Math.PI / 2;
     trimRing.position.y = 0.035;
     this.group.add(trimRing);
@@ -242,7 +270,7 @@ export class PedestalAndGifts {
       roughness: 0.92,
       metalness: 0.04
     });
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(64, 64), floorMat);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(64, this.quality.isMobile ? 32 : 56), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -0.065;
     floor.receiveShadow = true;
@@ -250,7 +278,7 @@ export class PedestalAndGifts {
   }
 
   private buildArcaneRuneRing(): void {
-    const ringGeo = new THREE.RingGeometry(1.78, 2.66, 96, 1);
+    const ringGeo = new THREE.RingGeometry(1.78, 2.66, this.quality.isMobile ? 48 : 80, 1);
     ringGeo.rotateX(-Math.PI / 2);
 
     const mat = new THREE.ShaderMaterial({
@@ -314,16 +342,24 @@ export class PedestalAndGifts {
       { x: 1.38, z: -1.48, scale: 0.78, rot: -2.3 }
     ];
 
-    const crystalMatBase = new THREE.MeshPhysicalMaterial({
-      color: 0x9b54ff,
-      metalness: 0.08,
-      roughness: 0.09,
-      clearcoat: 1.0,
-      iridescence: 0.95,
-      iridescenceIOR: 1.54,
-      emissive: new THREE.Color(0x6c24cc),
-      emissiveIntensity: 0.48
-    });
+    this.crystalMaterial = this.quality.isMobile
+      ? new THREE.MeshStandardMaterial({
+          color: 0x9b54ff,
+          metalness: 0.22,
+          roughness: 0.14,
+          emissive: new THREE.Color(0x6c24cc),
+          emissiveIntensity: 0.48
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0x9b54ff,
+          metalness: 0.08,
+          roughness: 0.09,
+          clearcoat: 1.0,
+          iridescence: this.quality.enableTreeIridescence ? 0.95 : 0.0,
+          iridescenceIOR: 1.54,
+          emissive: new THREE.Color(0x6c24cc),
+          emissiveIntensity: 0.48
+        });
 
     for (const loc of clusterLocations) {
       const cluster = new THREE.Group();
@@ -345,18 +381,16 @@ export class PedestalAndGifts {
 
         const shaftGeo = new THREE.CylinderGeometry(s.r * 0.86, s.r, s.h * 0.72, 6);
         const tipGeo = new THREE.ConeGeometry(s.r * 0.86, s.h * 0.34, 6);
-        const mat = crystalMatBase.clone();
 
-        const shaft = new THREE.Mesh(shaftGeo, mat);
+        const shaft = new THREE.Mesh(shaftGeo, this.crystalMaterial);
         shaft.position.y = s.h * 0.36;
         shaft.castShadow = true;
         shaft.receiveShadow = true;
 
-        const tip = new THREE.Mesh(tipGeo, mat);
+        const tip = new THREE.Mesh(tipGeo, this.crystalMaterial);
         tip.position.y = s.h * 0.72 + s.h * 0.17;
         tip.castShadow = true;
 
-        this.crystalMeshes.push(shaft, tip);
         shardGroup.add(shaft, tip);
         cluster.add(shardGroup);
       }
@@ -417,21 +451,35 @@ export class PedestalAndGifts {
     giftGroup.rotation.y = slot.rotY;
     giftGroup.userData.giftData = data;
 
-    const boxMat = new THREE.MeshPhysicalMaterial({
-      color: pal.boxColor,
-      roughness: pal.roughness,
-      metalness: 0.12,
-      clearcoat: 0.4,
-      sheen: 0.85,
-      sheenRoughness: 0.35,
-      sheenColor: new THREE.Color(pal.sheenColor)
-    });
+    let boxMat = this.giftBoxMats.get(data.style);
+    if (!boxMat) {
+      boxMat = this.quality.isMobile
+        ? new THREE.MeshStandardMaterial({
+            color: pal.boxColor,
+            roughness: pal.roughness,
+            metalness: 0.16
+          })
+        : new THREE.MeshPhysicalMaterial({
+            color: pal.boxColor,
+            roughness: pal.roughness,
+            metalness: 0.12,
+            clearcoat: 0.4,
+            sheen: this.quality.enableTreeSheen ? 0.85 : 0.0,
+            sheenRoughness: 0.35,
+            sheenColor: new THREE.Color(pal.sheenColor)
+          });
+      this.giftBoxMats.set(data.style, boxMat);
+    }
 
-    const ribbonMat = new THREE.MeshStandardMaterial({
-      color: pal.ribbonColor,
-      metalness: 0.82,
-      roughness: 0.22
-    });
+    let ribbonMat = this.giftRibbonMats.get(data.style);
+    if (!ribbonMat) {
+      ribbonMat = new THREE.MeshStandardMaterial({
+        color: pal.ribbonColor,
+        metalness: 0.82,
+        roughness: 0.22
+      });
+      this.giftRibbonMats.set(data.style, ribbonMat);
+    }
 
     const boxGeo = new THREE.BoxGeometry(w, h, d);
     const boxMesh = new THREE.Mesh(boxGeo, boxMat);
@@ -460,12 +508,11 @@ export class PedestalAndGifts {
     ribB.userData.giftData = data;
     giftGroup.add(ribB);
 
-    // Sculpted bow loops on top
+    // Sculpted bow loops on top (shared geometries)
     const bowGroup = new THREE.Group();
     bowGroup.position.y = h * 1.03;
-    const loopGeo = new THREE.TorusGeometry(0.048, 0.014, 10, 22);
     for (let k = 0; k < 4; k++) {
-      const loop = new THREE.Mesh(loopGeo, ribbonMat);
+      const loop = new THREE.Mesh(this.bowLoopGeo, ribbonMat);
       const a = (k * Math.PI) / 2 + Math.PI / 4;
       loop.rotation.y = a;
       loop.rotation.x = Math.PI * 0.35;
@@ -473,7 +520,7 @@ export class PedestalAndGifts {
       loop.userData.giftData = data;
       bowGroup.add(loop);
     }
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.024, 12, 12), ribbonMat);
+    const knot = new THREE.Mesh(this.bowKnotGeo, ribbonMat);
     knot.position.y = 0.02;
     knot.userData.giftData = data;
     bowGroup.add(knot);

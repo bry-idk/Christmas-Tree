@@ -5,6 +5,7 @@ import { MagicalTree } from './scene/MagicalTree';
 import { GiftData, GiftStyleId, PedestalAndGifts } from './scene/PedestalAndGifts';
 import { AtmosphereAndParticles } from './scene/AtmosphereAndParticles';
 import { PostProcessingPipeline } from './scene/PostProcessing';
+import { detectQualityProfile } from './scene/Quality';
 import { MoodId } from './scene/Moods';
 import { MagicAudio } from './audio/MagicAudio';
 import { GiftService, StoredGift } from './services/GiftService';
@@ -16,12 +17,13 @@ const STYLE_LABELS: Record<GiftStyleId, string> = {
   rosa: 'Rosa Estelar'
 };
 
+const quality = detectQualityProfile();
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
-const sceneMgr = new SceneManager(canvas);
-const tree = new MagicalTree();
+const sceneMgr = new SceneManager(canvas, quality);
+const tree = new MagicalTree(quality);
 const giftService = new GiftService();
-const pedestal = new PedestalAndGifts(!giftService.isConfigured);
-const atmosphere = new AtmosphereAndParticles(sceneMgr.renderer.getPixelRatio());
+const pedestal = new PedestalAndGifts(quality, false);
+const atmosphere = new AtmosphereAndParticles(sceneMgr.renderer.getPixelRatio(), quality);
 const audio = new MagicAudio();
 
 sceneMgr.scene.add(pedestal.group);
@@ -36,36 +38,16 @@ const post = new PostProcessingPipeline(
   sceneMgr.camera,
   [atmosphere.fxGroup, tree.fxGroup, pedestal.fxGroup],
   window.innerWidth,
-  window.innerHeight
+  window.innerHeight,
+  quality
 );
 
-// Maintain complete gift list (including >14 gifts for the Wishes Book)
-const allGifts: StoredGift[] = giftService.isConfigured
-  ? []
-  : [
-      {
-        id: 'seed-1',
-        sender: 'Luna',
-        message: 'Que la magia ilumine tus noches de invierno.',
-        style: 'amatista'
-      },
-      {
-        id: 'seed-2',
-        sender: 'Astrid',
-        message: 'Deseos dorados bajo el abeto amatista.',
-        style: 'oro'
-      },
-      {
-        id: 'seed-3',
-        sender: 'Orion',
-        message: 'Paz, estrellas y sueños cumplidos.',
-        style: 'medianoche'
-      }
-    ];
+const allGifts: StoredGift[] = [];
 
 // Raycasting for clicking gifts on pedestal
 const raycaster = new THREE.Raycaster();
 const pointerDownPos = new THREE.Vector2();
+const raycastNdc = new THREE.Vector2();
 const tooltipEl = document.getElementById('gift-tooltip')!;
 const tooltipSenderEl = document.getElementById('tooltip-sender')!;
 const tooltipMsgEl = document.getElementById('tooltip-msg')!;
@@ -92,17 +74,17 @@ canvas.addEventListener('pointerup', (e) => {
   const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
   if (dist > 6) return;
 
-  const ndc = new THREE.Vector2(
+  raycastNdc.set(
     (e.clientX / window.innerWidth) * 2 - 1,
     -(e.clientY / window.innerHeight) * 2 + 1
   );
-  raycaster.setFromCamera(ndc, sceneMgr.camera);
+  raycaster.setFromCamera(raycastNdc, sceneMgr.camera);
   const hits = raycaster.intersectObjects(pedestal.giftsGroup.children, true);
   if (hits.length > 0) {
     const hitData = hits[0].object.userData.giftData as GiftData | undefined;
     if (hitData) {
       showGiftTooltip(hitData, e.clientX, e.clientY);
-      atmosphere.emitBurst(hits[0].point, 32, 0.85);
+      atmosphere.emitBurst(hits[0].point, quality.isMobile ? 22 : 32, 0.85);
       audio.playGiftChime();
     }
   } else {
@@ -128,9 +110,13 @@ function updateGiftCounter(): void {
 }
 
 function renderWishesList(): void {
-  wishesStatusEl.textContent = giftService.isConfigured
-    ? 'Conectado a Supabase · Todos los deseos quedan guardados para Bry.'
-    : 'Modo vista previa local (configura Supabase para guardar regalos de visitantes).';
+  const n = allGifts.length;
+  wishesStatusEl.textContent =
+    n === 0
+      ? 'Deja el primer deseo debajo del árbol.'
+      : n === 1
+        ? '1 deseo guardado bajo el árbol.'
+        : `${n} deseos guardados bajo el árbol.`;
 
   wishesListEl.innerHTML = '';
   if (allGifts.length === 0) {
@@ -168,12 +154,16 @@ function renderWishesList(): void {
   }
 }
 
-function receiveGift(gift: StoredGift, animate: boolean): void {
+function receiveGift(gift: StoredGift, animate: boolean, persist = false): void {
   if (allGifts.some((g) => g.id === gift.id)) return;
   allGifts.push(gift);
   const dropPos = pedestal.addGift(gift, animate);
+  sceneMgr.requestShadowUpdate();
+  if (persist) {
+    giftService.saveGifts(allGifts);
+  }
   if (animate && dropPos) {
-    atmosphere.emitBurst(dropPos, 72, 1.35);
+    atmosphere.emitBurst(dropPos, quality.isMobile ? 42 : 68, 1.35);
     pedestal.triggerMagicPulse();
     audio.playGiftChime();
   }
@@ -183,24 +173,10 @@ function receiveGift(gift: StoredGift, animate: boolean): void {
   }
 }
 
-updateGiftCounter();
-
-if (giftService.isConfigured) {
-  void giftService
-    .fetchAllGifts()
-    .then((gifts) => {
-      for (const gift of gifts) {
-        receiveGift(gift, false);
-      }
-    })
-    .catch((err) => {
-      console.error('Error cargando regalos desde Supabase:', err);
-    });
-
-  giftService.subscribeToNewGifts((gift) => {
-    receiveGift(gift, true);
-  });
+for (const gift of giftService.loadGifts()) {
+  receiveGift(gift, false, false);
 }
+updateGiftCounter();
 
 document.getElementById('btn-open-wishes')!.addEventListener('click', () => {
   renderWishesList();
@@ -267,6 +243,8 @@ const valFog = document.getElementById('val-fog')!;
 const chkParticles = document.getElementById('chk-particles') as HTMLInputElement;
 const chkAutorotate = document.getElementById('chk-autorotate') as HTMLInputElement;
 
+chkGtao.checked = post.isGTAOEnabled();
+
 chkGtao.addEventListener('change', () => post.setGTAOEnabled(chkGtao.checked));
 rngGtao.addEventListener('input', () => {
   const v = parseFloat(rngGtao.value);
@@ -304,7 +282,11 @@ function toggleHud(forceShow?: boolean): void {
 document.getElementById('btn-hide-hud')!.addEventListener('click', () => toggleHud(false));
 btnShowHud.addEventListener('click', () => toggleHud(true));
 window.addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() === 'h' && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
+  if (
+    e.key.toLowerCase() === 'h' &&
+    document.activeElement?.tagName !== 'INPUT' &&
+    document.activeElement?.tagName !== 'TEXTAREA'
+  ) {
     toggleHud();
   }
 });
@@ -338,57 +320,75 @@ giftModal.addEventListener('click', (e) => {
   if (e.target === giftModal) giftModal.classList.add('hidden');
 });
 
-giftForm.addEventListener('submit', async (e) => {
+giftForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const sender = inputSender.value.trim() || 'Anónimo';
   const message = inputMessage.value.trim() || 'Feliz invierno mágico.';
 
   giftFormErrorEl.classList.add('hidden');
   submitGiftBtn.disabled = true;
-  submitGiftBtn.textContent = 'Guardando deseo...';
 
-  try {
-    const saved = await giftService.createGift({
-      sender,
-      message,
-      style: selectedStyle
-    });
-    receiveGift(saved, true);
-    giftForm.reset();
-    giftModal.classList.add('hidden');
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : 'No se pudo guardar el regalo.';
-    giftFormErrorEl.textContent = `No se pudo enviar el regalo (${detail}). Intenta de nuevo.`;
-    giftFormErrorEl.classList.remove('hidden');
-  } finally {
-    submitGiftBtn.disabled = false;
-    submitGiftBtn.textContent = 'Colocar bajo el árbol';
-  }
+  const saved = giftService.createGift({
+    sender,
+    message,
+    style: selectedStyle
+  });
+  receiveGift(saved, true, true);
+  giftForm.reset();
+  giftModal.classList.add('hidden');
+  submitGiftBtn.disabled = false;
 });
 
-// Resize handler
-window.addEventListener('resize', () => {
+// Throttled resize handler
+let resizeRaf: number | null = null;
+function applyResize(): void {
+  resizeRaf = null;
   const w = window.innerWidth;
   const h = window.innerHeight;
-  const pr = Math.min(window.devicePixelRatio, 2);
+  const pr = Math.min(window.devicePixelRatio, quality.maxPixelRatio);
   sceneMgr.renderer.setPixelRatio(pr);
   sceneMgr.resize(w, h);
   atmosphere.setPixelRatio(pr);
   post.resize(w, h, pr);
+}
+window.addEventListener('resize', () => {
+  if (resizeRaf === null) {
+    resizeRaf = requestAnimationFrame(applyResize);
+  }
 });
 
-// Render loop
+// Render loop (pauses cleanly when tab is hidden)
 const clock = new THREE.Clock();
+let rafId: number | null = null;
+let prevDropActive = false;
+
 function animate(): void {
-  requestAnimationFrame(animate);
+  rafId = requestAnimationFrame(animate);
   const delta = Math.min(0.05, clock.getDelta());
   const elapsed = clock.elapsedTime;
 
   sceneMgr.update(elapsed);
   tree.update(elapsed, delta);
-  pedestal.update(elapsed, delta);
+  const dropMoving = pedestal.update(elapsed, delta);
+  if (dropMoving || prevDropActive) {
+    sceneMgr.requestShadowUpdate();
+  }
+  prevDropActive = dropMoving;
   atmosphere.update(elapsed, delta);
 
   post.render();
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  } else if (rafId === null) {
+    clock.getDelta();
+    animate();
+  }
+});
+
 animate();

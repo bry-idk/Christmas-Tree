@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createBarkTextures, createSparkleSpriteTexture } from './ProceduralTextures';
 import { MOODS, MoodId } from './Moods';
+import type { QualityProfile } from './Quality';
 
 interface TierSpec {
   yBottom: number;
@@ -63,11 +64,13 @@ export class MagicalTree {
   private readonly astrolabeRingB: THREE.Mesh;
   private readonly ornamentPivots: OrnamentAnchor[] = [];
   private readonly barkMaterial: THREE.MeshStandardMaterial;
+  private readonly quality: QualityProfile;
 
   private pulseActive = false;
   private pulseProgress = -0.25;
 
-  constructor() {
+  constructor(quality: QualityProfile) {
+    this.quality = quality;
     this.foliageUniforms = {
       uTime: { value: 0 },
       uPulseProgress: { value: -0.3 },
@@ -86,7 +89,7 @@ export class MagicalTree {
 
     this.starHaloUniforms = {
       uTime: { value: 0 },
-      uTexture: { value: createSparkleSpriteTexture() },
+      uTexture: { value: createSparkleSpriteTexture(quality.sparkleSize) },
       uColor: { value: new THREE.Color(0xffe1a8) },
       uPulseStrength: { value: 0 }
     };
@@ -155,8 +158,14 @@ export class MagicalTree {
   }
 
   private buildTrunk(): THREE.MeshStandardMaterial {
-    const barkTex = createBarkTextures();
-    const trunkGeo = new THREE.CylinderGeometry(0.13, 0.215, 0.62, 36, 12);
+    const barkTex = createBarkTextures(this.quality.barkSize, this.quality.textureOctaves);
+    const trunkGeo = new THREE.CylinderGeometry(
+      0.13,
+      0.215,
+      0.62,
+      this.quality.isMobile ? 22 : 36,
+      this.quality.isMobile ? 6 : 12
+    );
     const pos = trunkGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
@@ -200,10 +209,10 @@ export class MagicalTree {
       metalness: 0.06,
       clearcoat: 0.88,
       clearcoatRoughness: 0.14,
-      iridescence: 0.72,
+      iridescence: this.quality.enableTreeIridescence ? 0.72 : 0.0,
       iridescenceIOR: 1.38,
       iridescenceThicknessRange: [180, 480],
-      sheen: 0.7,
+      sheen: this.quality.enableTreeSheen ? 0.7 : 0.0,
       sheenRoughness: 0.42,
       sheenColor: new THREE.Color(0xdcb0ff)
     });
@@ -316,8 +325,8 @@ export class MagicalTree {
     const foliageMat = this.createFoliageMaterial();
 
     TIER_SPECS.forEach((tier, tierIdx) => {
-      const radialSegs = 96;
-      const heightSegs = 26;
+      const radialSegs = this.quality.tierRadialSegs;
+      const heightSegs = this.quality.tierHeightSegs;
       const geo = new THREE.BufferGeometry();
 
       const positions: number[] = [];
@@ -491,7 +500,7 @@ export class MagicalTree {
       roughness: 0.08,
       clearcoat: 1.0,
       clearcoatRoughness: 0.05,
-      iridescence: 1.0,
+      iridescence: this.quality.enableTreeIridescence ? 1.0 : 0.0,
       iridescenceIOR: 1.5,
       emissive: new THREE.Color(0xffbe63),
       emissiveIntensity: 1.15
@@ -517,17 +526,18 @@ export class MagicalTree {
       emissiveIntensity: 0.35
     });
 
-    const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.0085, 12, 72), ringMat);
+    const ringSegs = this.quality.isMobile ? 42 : 72;
+    const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.0085, this.quality.isMobile ? 8 : 12, ringSegs), ringMat);
     ringA.rotation.x = Math.PI * 0.34;
     // Tiny orbiting pearl bead on Ring A
-    const beadGeo = new THREE.SphereGeometry(0.024, 14, 14);
+    const beadGeo = new THREE.SphereGeometry(0.024, this.quality.isMobile ? 8 : 14, this.quality.isMobile ? 8 : 14);
     const beadMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xf6dcff).multiplyScalar(2.2) });
     const beadA = new THREE.Mesh(beadGeo, beadMat);
     beadA.position.set(0.41, 0, 0);
     ringA.add(beadA);
     this.starGroup.add(ringA);
 
-    const ringB = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.007, 12, 72), ringMat);
+    const ringB = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.007, this.quality.isMobile ? 8 : 12, ringSegs), ringMat);
     ringB.rotation.z = -Math.PI * 0.28;
     const beadB = new THREE.Mesh(beadGeo, beadMat);
     beadB.position.set(0, 0.48, 0);
@@ -589,24 +599,30 @@ export class MagicalTree {
 
   private buildGarlandAndFairyLights(): void {
     const curvePoints: THREE.Vector3[] = [];
-    const samples = 180;
+    const samples = this.quality.isMobile ? 96 : 180;
     for (let i = 0; i <= samples; i++) {
       curvePoints.push(this.getGarlandPoint(i / samples));
     }
     const curve = new THREE.CatmullRomCurve3(curvePoints);
-    const wireGeo = new THREE.TubeGeometry(curve, 240, 0.011, 8, false);
+    const wireGeo = new THREE.TubeGeometry(
+      curve,
+      this.quality.isMobile ? 120 : 240,
+      0.011,
+      this.quality.isMobile ? 5 : 8,
+      false
+    );
     const wireMat = new THREE.MeshStandardMaterial({
       color: 0xd4b178,
       metalness: 0.85,
       roughness: 0.28
     });
     const wire = new THREE.Mesh(wireGeo, wireMat);
-    wire.castShadow = true;
+    wire.castShadow = !this.quality.isMobile;
     this.group.add(wire);
 
-    // 76 Chasing Fairy Light Bulbs
-    const bulbCount = 76;
-    const bulbGeo = new THREE.SphereGeometry(0.036, 14, 14);
+    // Chasing Fairy Light Bulbs
+    const bulbCount = this.quality.isMobile ? 54 : 76;
+    const bulbGeo = new THREE.SphereGeometry(0.036, this.quality.isMobile ? 8 : 14, this.quality.isMobile ? 8 : 14);
     const phases = new Float32Array(bulbCount);
     const paletteColors = new Float32Array(bulbCount * 3);
 
@@ -715,8 +731,9 @@ export class MagicalTree {
   }
 
   private buildOrnaments(): void {
-    const sphereGeo = new THREE.SphereGeometry(0.078, 22, 22);
-    const flutedSphereGeo = new THREE.SphereGeometry(0.08, 24, 18);
+    const mob = this.quality.isMobile;
+    const sphereGeo = new THREE.SphereGeometry(0.078, mob ? 12 : 22, mob ? 10 : 22);
+    const flutedSphereGeo = new THREE.SphereGeometry(0.08, mob ? 14 : 24, mob ? 10 : 18);
     {
       const pos = flutedSphereGeo.attributes.position;
       for (let i = 0; i < pos.count; i++) {
@@ -732,8 +749,8 @@ export class MagicalTree {
     const teardropGeo = this.createTeardropGeometry();
     const crescentGeo = this.createCrescentMoonGeometry();
 
-    const capGeo = new THREE.CylinderGeometry(0.018, 0.024, 0.028, 12);
-    const hookGeo = new THREE.TorusGeometry(0.014, 0.0035, 8, 16);
+    const capGeo = new THREE.CylinderGeometry(0.018, 0.024, 0.028, mob ? 8 : 12);
+    const hookGeo = new THREE.TorusGeometry(0.014, 0.0035, mob ? 6 : 8, mob ? 10 : 16);
 
     const capMat = new THREE.MeshStandardMaterial({
       color: 0xf4cf84,
@@ -741,55 +758,88 @@ export class MagicalTree {
       roughness: 0.18
     });
 
-    const ornamentMaterials = [
-      // Iridescent amethyst glass
-      new THREE.MeshPhysicalMaterial({
-        color: 0x8b46d9,
-        metalness: 0.15,
-        roughness: 0.1,
-        clearcoat: 1.0,
-        iridescence: 0.95,
-        iridescenceIOR: 1.45,
-        emissive: 0x3b126b,
-        emissiveIntensity: 0.35
-      }),
-      // Brushed champagne gold
-      new THREE.MeshPhysicalMaterial({
-        color: 0xf0c97d,
-        metalness: 0.92,
-        roughness: 0.18,
-        clearcoat: 0.5
-      }),
-      // Opalescent lilac pearl
-      new THREE.MeshPhysicalMaterial({
-        color: 0xedd9ff,
-        metalness: 0.1,
-        roughness: 0.14,
-        clearcoat: 1.0,
-        iridescence: 0.85,
-        sheen: 0.6
-      }),
-      // Holographic rose-quartz
-      new THREE.MeshPhysicalMaterial({
-        color: 0xe873c8,
-        metalness: 0.32,
-        roughness: 0.12,
-        clearcoat: 1.0,
-        iridescence: 0.9,
-        emissive: 0x4f1242,
-        emissiveIntensity: 0.25
-      }),
-      // Deep midnight-violet chrome
-      new THREE.MeshPhysicalMaterial({
-        color: 0x3d2278,
-        metalness: 0.88,
-        roughness: 0.12,
-        clearcoat: 0.85,
-        iridescence: 0.75
-      })
-    ];
+    const useRichOrnament = this.quality.enableTreeIridescence;
+    const ornamentMaterials: THREE.Material[] = useRichOrnament
+      ? [
+          // Iridescent amethyst glass
+          new THREE.MeshPhysicalMaterial({
+            color: 0x8b46d9,
+            metalness: 0.15,
+            roughness: 0.1,
+            clearcoat: 1.0,
+            iridescence: 0.95,
+            iridescenceIOR: 1.45,
+            emissive: 0x3b126b,
+            emissiveIntensity: 0.35
+          }),
+          // Brushed champagne gold
+          new THREE.MeshPhysicalMaterial({
+            color: 0xf0c97d,
+            metalness: 0.92,
+            roughness: 0.18,
+            clearcoat: 0.5
+          }),
+          // Opalescent lilac pearl
+          new THREE.MeshPhysicalMaterial({
+            color: 0xedd9ff,
+            metalness: 0.1,
+            roughness: 0.14,
+            clearcoat: 1.0,
+            iridescence: 0.85,
+            sheen: 0.6
+          }),
+          // Holographic rose-quartz
+          new THREE.MeshPhysicalMaterial({
+            color: 0xe873c8,
+            metalness: 0.32,
+            roughness: 0.12,
+            clearcoat: 1.0,
+            iridescence: 0.9,
+            emissive: 0x4f1242,
+            emissiveIntensity: 0.25
+          }),
+          // Deep midnight-violet chrome
+          new THREE.MeshPhysicalMaterial({
+            color: 0x3d2278,
+            metalness: 0.88,
+            roughness: 0.12,
+            clearcoat: 0.85,
+            iridescence: 0.75
+          })
+        ]
+      : [
+          new THREE.MeshStandardMaterial({
+            color: 0x8b46d9,
+            metalness: 0.35,
+            roughness: 0.14,
+            emissive: 0x3b126b,
+            emissiveIntensity: 0.38
+          }),
+          new THREE.MeshStandardMaterial({
+            color: 0xf0c97d,
+            metalness: 0.92,
+            roughness: 0.2
+          }),
+          new THREE.MeshStandardMaterial({
+            color: 0xedd9ff,
+            metalness: 0.22,
+            roughness: 0.16
+          }),
+          new THREE.MeshStandardMaterial({
+            color: 0xe873c8,
+            metalness: 0.4,
+            roughness: 0.16,
+            emissive: 0x4f1242,
+            emissiveIntensity: 0.28
+          }),
+          new THREE.MeshStandardMaterial({
+            color: 0x3d2278,
+            metalness: 0.86,
+            roughness: 0.16
+          })
+        ];
 
-    const count = 40;
+    const count = mob ? 30 : 40;
     for (let i = 0; i < count; i++) {
       // Distribute cleanly from bottom tier up to 6th tier avoiding exact overlap
       const t = 0.08 + (i / count) * 0.86;
@@ -833,8 +883,8 @@ export class MagicalTree {
         body.rotation.y = Math.PI * 0.5;
       }
 
-      body.castShadow = true;
-      body.receiveShadow = true;
+      body.castShadow = this.quality.enableOrnamentShadows;
+      body.receiveShadow = this.quality.enableOrnamentShadows;
       pivot.add(body);
 
       this.group.add(anchor);

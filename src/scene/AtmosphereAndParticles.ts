@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createSparkleSpriteTexture } from './ProceduralTextures';
 import { MOODS, MoodId } from './Moods';
+import type { QualityProfile } from './Quality';
 
 interface BurstParticle {
   pos: THREE.Vector3;
@@ -55,18 +56,22 @@ export class AtmosphereAndParticles {
 
   // Interactive burst pool
   private readonly burstPool: BurstParticle[] = [];
-  private readonly burstCount = 180;
+  private readonly burstCount: number;
   private readonly burstGeo: THREE.BufferGeometry;
   private readonly burstPosAttr: THREE.BufferAttribute;
   private readonly burstSizeAttr: THREE.BufferAttribute;
   private readonly burstColorAttr: THREE.BufferAttribute;
+  private readonly quality: QualityProfile;
   private burstCursor = 0;
+  private hasActiveBurst = false;
 
   private fogOpacityScale = 1.0;
   private pulseTimer = 0;
 
-  constructor(pixelRatio: number) {
-    const sparkleTex = createSparkleSpriteTexture();
+  constructor(pixelRatio: number, quality: QualityProfile) {
+    this.quality = quality;
+    this.burstCount = quality.burstCount;
+    const sparkleTex = createSparkleSpriteTexture(quality.sparkleSize);
 
     this.skyUniforms = {
       uTime: { value: 0 },
@@ -148,7 +153,7 @@ export class AtmosphereAndParticles {
         void main() {
           vColor = aColor;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = aSize * uPixelRatio * (180.0 / max(1.0, -mv.z));
+          gl_PointSize = min(56.0, aSize * uPixelRatio * (180.0 / max(1.0, -mv.z)));
           gl_Position = projectionMatrix * mv;
         }
       `,
@@ -209,6 +214,7 @@ export class AtmosphereAndParticles {
   }
 
   public emitBurst(origin: THREE.Vector3, count = 64, speedScale = 1.3): void {
+    this.hasActiveBurst = true;
     const colors = [
       new THREE.Color(0xffeaad),
       new THREE.Color(0xd194ff),
@@ -255,38 +261,44 @@ export class AtmosphereAndParticles {
       this.godRayUniforms.uOpacity.value = this.fogOpacityScale;
     }
 
-    // Update interactive sparkle burst pool
-    let needsUpload = false;
-    for (let i = 0; i < this.burstCount; i++) {
-      const p = this.burstPool[i];
-      if (p.age < p.life) {
-        p.age += delta;
-        p.vel.multiplyScalar(1 - Math.min(0.9, delta * 1.6));
-        p.vel.y += delta * 0.25;
-        p.pos.addScaledVector(p.vel, delta);
+    // Update interactive sparkle burst pool (skipped when idle)
+    if (this.hasActiveBurst) {
+      let needsUpload = false;
+      let stillActive = false;
+      for (let i = 0; i < this.burstCount; i++) {
+        const p = this.burstPool[i];
+        if (p.age < p.life) {
+          stillActive = true;
+          p.age += delta;
+          p.vel.multiplyScalar(1 - Math.min(0.9, delta * 1.6));
+          p.vel.y += delta * 0.25;
+          p.pos.addScaledVector(p.vel, delta);
 
-        const norm = Math.min(1, p.age / p.life);
-        const fade = Math.sin(norm * Math.PI) * (1 - norm * 0.35);
+          const norm = Math.min(1, p.age / p.life);
+          const fade = Math.sin(norm * Math.PI) * (1 - norm * 0.35);
 
-        this.burstPosAttr.setXYZ(i, p.pos.x, p.pos.y, p.pos.z);
-        this.burstSizeAttr.setX(i, fade * 0.42);
-        this.burstColorAttr.setXYZ(i, p.color.r * fade, p.color.g * fade, p.color.b * fade);
-        needsUpload = true;
-      } else if (this.burstSizeAttr.getX(i) > 0) {
-        this.burstSizeAttr.setX(i, 0);
-        needsUpload = true;
+          this.burstPosAttr.setXYZ(i, p.pos.x, p.pos.y, p.pos.z);
+          this.burstSizeAttr.setX(i, fade * 0.42);
+          this.burstColorAttr.setXYZ(i, p.color.r * fade, p.color.g * fade, p.color.b * fade);
+          needsUpload = true;
+        } else if (this.burstSizeAttr.getX(i) > 0) {
+          this.burstSizeAttr.setX(i, 0);
+          needsUpload = true;
+        }
       }
-    }
 
-    if (needsUpload) {
-      this.burstPosAttr.needsUpdate = true;
-      this.burstSizeAttr.needsUpdate = true;
-      this.burstColorAttr.needsUpdate = true;
+      if (needsUpload) {
+        this.burstPosAttr.needsUpdate = true;
+        this.burstSizeAttr.needsUpdate = true;
+        this.burstColorAttr.needsUpdate = true;
+      }
+      this.hasActiveBurst = stillActive;
     }
   }
 
   private buildSkyDome(): void {
-    const geo = new THREE.SphereGeometry(46, 48, 32);
+    const geo = new THREE.SphereGeometry(46, this.quality.skySegmentsW, this.quality.skySegmentsH);
+    const skyOctaves = this.quality.skyFbmOctaves;
     const mat = new THREE.ShaderMaterial({
       uniforms: this.skyUniforms,
       side: THREE.BackSide,
@@ -334,12 +346,12 @@ export class AtmosphereAndParticles {
         float fbm3(vec3 p) {
           float s = 0.0;
           float a = 0.5;
-          for (int i = 0; i < 4; i++) {
+          for (int i = 0; i < ${skyOctaves}; i++) {
             s += a * noise3(p);
             p = p * 2.03 + vec3(7.1, 13.7, 5.3);
             a *= 0.5;
           }
-          return s;
+          return s * ${skyOctaves === 2 ? '1.333' : skyOctaves === 3 ? '1.143' : '1.0'};
         }
 
         void main() {
@@ -380,14 +392,17 @@ export class AtmosphereAndParticles {
   }
 
   private buildVolumetricMist(): void {
-    const heights = [-0.03, 0.05, 0.13, 0.22];
-    const radii = [12.5, 10.5, 8.6, 6.8];
+    const heightsAll = [-0.03, 0.05, 0.13, 0.22];
+    const radiiAll = [12.5, 10.5, 8.6, 6.8];
+    const layerCount = Math.min(heightsAll.length, Math.max(1, this.quality.mistLayers));
+    const mistOctaves = this.quality.mistFbmOctaves;
+    const opacityBoost = heightsAll.length / layerCount;
 
     const mistMat = new THREE.ShaderMaterial({
       uniforms: this.mistUniforms,
       transparent: true,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
       vertexShader: /* glsl */ `
         varying vec3 vWorld;
         varying vec2 vUv;
@@ -424,12 +439,12 @@ export class AtmosphereAndParticles {
         float fbm(vec2 p) {
           float s = 0.0;
           float a = 0.5;
-          for (int i = 0; i < 4; i++) {
+          for (int i = 0; i < ${mistOctaves}; i++) {
             s += a * noise(p);
             p = p * 2.05 + vec2(4.2, 9.1);
             a *= 0.5;
           }
-          return s;
+          return s * ${mistOctaves === 2 ? '1.333' : mistOctaves === 3 ? '1.143' : '1.0'};
         }
 
         void main() {
@@ -445,24 +460,24 @@ export class AtmosphereAndParticles {
           float cloud = smoothstep(0.32, 0.78, n2);
 
           vec3 col = mix(uColorA, uColorB, n1);
-          float alpha = cloud * radialMask * 0.28 * uOpacity;
+          float alpha = cloud * radialMask * ${Math.min(0.45, 0.28 * opacityBoost).toFixed(3)} * uOpacity;
           gl_FragColor = vec4(col, alpha);
         }
       `
     });
 
-    for (let i = 0; i < heights.length; i++) {
-      const geo = new THREE.RingGeometry(2.1, radii[i], 72, 1);
+    for (let i = 0; i < layerCount; i++) {
+      const geo = new THREE.RingGeometry(2.1, radiiAll[i], this.quality.mistSegments, 1);
       geo.rotateX(-Math.PI / 2);
       const mesh = new THREE.Mesh(geo, mistMat);
-      mesh.position.y = heights[i];
+      mesh.position.y = heightsAll[i];
       mesh.rotation.y = i * 0.9;
       this.mistGroup.add(mesh);
     }
   }
 
   private buildGodRays(): THREE.Mesh {
-    const geo = new THREE.CylinderGeometry(0.45, 3.35, 7.6, 48, 1, true);
+    const geo = new THREE.CylinderGeometry(0.45, 3.35, 7.6, this.quality.isMobile ? 28 : 44, 1, true);
     const mat = new THREE.ShaderMaterial({
       uniforms: this.godRayUniforms,
       transparent: true,
@@ -514,7 +529,7 @@ export class AtmosphereAndParticles {
   }
 
   private buildFireflies(): void {
-    const count = 380;
+    const count = this.quality.fireflyCount;
     const baseData = new Float32Array(count * 4); // radius, y0, angle0, speed
     const colors = new Float32Array(count * 3);
     const dummyPos = new Float32Array(count * 3);
@@ -578,7 +593,7 @@ export class AtmosphereAndParticles {
           vAlpha = twinkle * edgeFade * (0.85 + uPulseStrength * 0.6);
           vColor = aColor * (1.2 + uPulseStrength * 0.8);
 
-          gl_PointSize = (0.19 + 0.18 * twinkle) * uPixelRatio * (175.0 / max(1.0, -mv.z));
+          gl_PointSize = min(48.0, (0.19 + 0.18 * twinkle) * uPixelRatio * (175.0 / max(1.0, -mv.z)));
           gl_Position = projectionMatrix * mv;
         }
       `,
@@ -600,7 +615,7 @@ export class AtmosphereAndParticles {
   }
 
   private buildStardust(): void {
-    const count = 520;
+    const count = this.quality.stardustCount;
     const seeds = new Float32Array(count * 4);
     const positions = new Float32Array(count * 3);
 
@@ -638,7 +653,7 @@ export class AtmosphereAndParticles {
           float fadeY = smoothstep(0.0, 0.8, y) * (1.0 - smoothstep(6.8, 8.5, y));
           vAlpha = twinkle * fadeY * 0.65;
 
-          gl_PointSize = (0.11 + 0.08 * twinkle) * uPixelRatio * (165.0 / max(1.0, -mv.z));
+          gl_PointSize = min(32.0, (0.11 + 0.08 * twinkle) * uPixelRatio * (165.0 / max(1.0, -mv.z)));
           gl_Position = projectionMatrix * mv;
         }
       `,
@@ -661,7 +676,7 @@ export class AtmosphereAndParticles {
   private buildMagicRibbons(): void {
     const createRibbon = (phaseOffset: number, turns: number, yMin: number, yMax: number) => {
       const pts: THREE.Vector3[] = [];
-      const steps = 140;
+      const steps = this.quality.ribbonSteps;
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const y = THREE.MathUtils.lerp(yMin, yMax, t);
@@ -670,7 +685,7 @@ export class AtmosphereAndParticles {
         pts.push(new THREE.Vector3(Math.cos(ang) * r, y, Math.sin(ang) * r));
       }
       const curve = new THREE.CatmullRomCurve3(pts);
-      const geo = new THREE.TubeGeometry(curve, 180, 0.013, 6, false);
+      const geo = new THREE.TubeGeometry(curve, this.quality.ribbonTubeSegs, 0.013, this.quality.isMobile ? 5 : 6, false);
 
       const mat = new THREE.ShaderMaterial({
         uniforms: {
