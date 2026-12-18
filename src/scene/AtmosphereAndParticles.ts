@@ -72,7 +72,7 @@ export class AtmosphereAndParticles {
   private burstCursor = 0;
   private hasActiveBurst = false;
 
-  private fogOpacityScale = 1.0;
+  private fogOpacityScale = 1.8;
   private pulseTimer = 0;
 
   constructor(pixelRatio: number, quality: QualityProfile) {
@@ -92,13 +92,13 @@ export class AtmosphereAndParticles {
       uTime: { value: 0 },
       uColorA: { value: MOODS.amatista.mistColorA.clone() },
       uColorB: { value: MOODS.amatista.mistColorB.clone() },
-      uOpacity: { value: 1.0 }
+      uOpacity: { value: this.fogOpacityScale }
     };
 
     this.godRayUniforms = {
       uTime: { value: 0 },
       uColor: { value: MOODS.amatista.godRayColor.clone() },
-      uOpacity: { value: 1.0 }
+      uOpacity: { value: this.fogOpacityScale }
     };
 
     this.particleUniforms = {

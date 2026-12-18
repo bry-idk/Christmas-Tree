@@ -19,7 +19,7 @@ export class SceneManager {
 
   private envRenderTarget: THREE.WebGLRenderTarget;
   private baseFogDensity: number = MOODS.amatista.fogDensity;
-  private fogMultiplier = 1.0;
+  private fogMultiplier = 1.8;
   private lastFramingKey: 'portrait' | 'tablet' | 'desktop';
 
   constructor(canvas: HTMLCanvasElement, quality: QualityProfile) {
@@ -40,7 +40,7 @@ export class SceneManager {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.fog = new THREE.FogExp2(MOODS.amatista.fogColor.getHex(), MOODS.amatista.fogDensity);
+    this.fog = new THREE.FogExp2(MOODS.amatista.fogColor.getHex(), MOODS.amatista.fogDensity * this.fogMultiplier);
     this.scene.fog = this.fog;
 
     this.camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
