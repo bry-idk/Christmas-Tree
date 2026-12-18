@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Arbol de Bry :) · Edición Amatista</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Fraunces:opsz,SOFT,wght@9..144,100,600&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <canvas id="scene-canvas"></canvas>
+
+    <!-- Editorial HUD -->
+    <div id="hud" class="hud">
+      <!-- Top Bar -->
+      <header class="top-bar">
+        <div class="brand">
+          <span class="brand-title">Abeto</span>
+          <span class="brand-badge">Edición Mágica</span>
+        </div>
+
+        <div class="top-actions">
+          <button id="btn-sound" class="icon-btn" title="Activar sonido mágico" aria-label="Sonido">
+            <svg id="icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+              <path d="M11 5L6 9H2v6h4l5 4V5z" />
+              <line x1="22" y1="9" x2="16" y2="15" />
+              <line x1="16" y1="9" x2="22" y2="15" />
+            </svg>
+            <svg id="icon-sound-on" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+              <path d="M11 5L6 9H2v6h4l5 4V5z" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+          </button>
+
+          <button id="btn-studio" class="pill-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+            <span>Estudio gráfico</span>
+          </button>
+
+          <button id="btn-hide-hud" class="icon-btn" title="Ocultar interfaz (H)" aria-label="Ocultar interfaz">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Bottom-Left Editorial Copy & Actions -->
+      <aside class="editorial-card">
+        <h1 class="tree-title">Arbol de Bry :)</h1>
+        <p class="tree-meta">Santuario amatista · Arrastra para orbitar</p>
+        <div class="divider"></div>
+        <div class="gift-counter-row">
+          <p id="gift-counter" class="gift-counter">3 regalos bajo el árbol</p>
+          <button id="btn-open-wishes" class="link-btn" type="button">Ver deseos</button>
+        </div>
+        <p id="gift-hint" class="gift-hint">Haz clic sobre cualquier regalo para leer su deseo.</p>
+
+        <div class="cta-row">
+          <button id="btn-open-gift" class="cta-primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <polyline points="20 12 20 22 4 22 4 12" />
+              <rect x="2" y="7" width="20" height="5" />
+              <line x1="12" y1="22" x2="12" y2="7" />
+              <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" />
+              <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" />
+            </svg>
+            <span>Dejar un regalo</span>
+          </button>
+
+          <button id="btn-pulse" class="cta-secondary">
+            <span>Pulso mágico</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Graphics Studio Collapsible Drawer -->
+      <section id="studio-drawer" class="studio-drawer hidden" aria-label="Estudio gráfico">
+        <div class="drawer-header">
+          <h2>Estudio gráfico</h2>
+          <button id="btn-close-studio" class="close-x" aria-label="Cerrar">×</button>
+        </div>
+
+        <div class="drawer-section">
+          <span class="section-label">Atmósfera mágica</span>
+          <div class="mood-grid">
+            <button class="mood-chip active" data-mood="amatista">Amatista Real</button>
+            <button class="mood-chip" data-mood="aurora">Aurora Astral</button>
+            <button class="mood-chip" data-mood="eclipse">Eclipse Dorado</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="toggle-row">
+            <label for="chk-gtao">Oclusión Ambiental (GTAO)</label>
+            <input id="chk-gtao" type="checkbox" checked />
+          </div>
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>Intensidad GTAO</span>
+              <span id="val-gtao">0.85</span>
+            </div>
+            <input id="rng-gtao" type="range" min="0" max="1.4" step="0.05" value="0.85" />
+          </div>
+          <div class="toggle-row">
+            <label for="chk-ao-debug">Ver mapa solo AO</label>
+            <input id="chk-ao-debug" type="checkbox" />
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>Resplandor (Bloom)</span>
+              <span id="val-bloom">0.46</span>
+            </div>
+            <input id="rng-bloom" type="range" min="0" max="1.2" step="0.02" value="0.46" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>Niebla Volumétrica</span>
+              <span id="val-fog">1.00</span>
+            </div>
+            <input id="rng-fog" type="range" min="0" max="1.8" step="0.05" value="1.0" />
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="toggle-row">
+            <label for="chk-particles">Partículas y listones</label>
+            <input id="chk-particles" type="checkbox" checked />
+          </div>
+          <div class="toggle-row">
+            <label for="chk-autorotate">Auto-rotación suave</label>
+            <input id="chk-autorotate" type="checkbox" checked />
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Restore HUD pill when hidden -->
+    <button id="btn-show-hud" class="restore-hud hidden" title="Mostrar interfaz (H)">Mostrar interfaz</button>
+
+    <!-- Gift Tooltip on 3D Click -->
+    <div id="gift-tooltip" class="gift-tooltip hidden">
+      <div id="tooltip-sender" class="tooltip-sender"></div>
+      <div id="tooltip-msg" class="tooltip-msg"></div>
+    </div>
+
+    <!-- Add Gift Modal -->
+    <div id="gift-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="drawer-header">
+          <h2>Dejar un regalo mágico</h2>
+          <button id="btn-close-modal" class="close-x" aria-label="Cerrar">×</button>
+        </div>
+
+        <form id="gift-form" class="gift-form">
+          <label class="field">
+            <span>Tu nombre</span>
+            <input id="input-sender" type="text" maxlength="28" placeholder="Ej. Sofía" required />
+          </label>
+
+          <label class="field">
+            <span>Tu deseo para el árbol</span>
+            <textarea id="input-message" rows="3" maxlength="120" placeholder="Que esta noche brille con magia..." required></textarea>
+          </label>
+
+          <div class="field">
+            <span>Envoltura encantada</span>
+            <div class="style-grid">
+              <button type="button" class="style-swatch active" data-style="amatista">Amatista &amp; Oro</button>
+              <button type="button" class="style-swatch" data-style="oro">Perla &amp; Lavanda</button>
+              <button type="button" class="style-swatch" data-style="medianoche">Medianoche</button>
+              <button type="button" class="style-swatch" data-style="rosa">Rosa Estelar</button>
+            </div>
+          </div>
+
+          <p id="gift-form-error" class="form-error hidden"></p>
+          <button id="btn-submit-gift" type="submit" class="cta-primary full-width">Colocar bajo el árbol</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Wishes Book Modal -->
+    <div id="wishes-modal" class="modal-backdrop hidden">
+      <div class="modal-card modal-card-wide">
+        <div class="drawer-header">
+          <h2>Libro de deseos</h2>
+          <button id="btn-close-wishes" class="close-x" aria-label="Cerrar">×</button>
+        </div>
+        <p id="wishes-status" class="wishes-status"></p>
+        <div id="wishes-list" class="wishes-list"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
