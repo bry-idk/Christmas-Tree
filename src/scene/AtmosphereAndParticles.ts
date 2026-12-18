@@ -3,6 +3,9 @@ import { createSparkleSpriteTexture } from './ProceduralTextures';
 import { MOODS, MoodId } from './Moods';
 import type { QualityProfile } from './Quality';
 
+const PULSE_ORIGIN_MID = new THREE.Vector3(0, 2.3, 0);
+const PULSE_ORIGIN_STAR = new THREE.Vector3(0, 4.65, 0);
+
 const BURST_COLORS = [
   new THREE.Color(0xffeaad),
   new THREE.Color(0xd194ff),
@@ -216,8 +219,8 @@ export class AtmosphereAndParticles {
 
   public triggerMagicPulse(): void {
     this.pulseTimer = 1.0;
-    this.emitBurst(new THREE.Vector3(0, 2.3, 0), 90, 2.2);
-    this.emitBurst(new THREE.Vector3(0, 4.65, 0), 50, 1.6);
+    this.emitBurst(PULSE_ORIGIN_MID, 90, 2.2);
+    this.emitBurst(PULSE_ORIGIN_STAR, 50, 1.6);
   }
 
   public emitBurst(origin: THREE.Vector3, count = 64, speedScale = 1.3): void {
@@ -361,16 +364,17 @@ export class AtmosphereAndParticles {
           float horizonBand = smoothstep(0.02, 0.68, h);
           vec3 sky = mix(uHorizonColor, uTopColor, horizonBand);
 
-          // Seamless 3D aurora ribbons (zero atan wrap seam!)
+          // Seamless 3D aurora ribbons (skip both 3D FBM calls outside aurora elevation band!)
           float upperMask = smoothstep(0.06, 0.36, d.y) * (1.0 - smoothstep(0.68, 0.98, d.y));
-          vec3 flowA = vec3(d.x * 2.4 + uTime * 0.028, d.y * 3.6 - uTime * 0.015, d.z * 2.4);
-          vec3 flowB = vec3(d.x * 3.6 - uTime * 0.022, d.y * 4.8, d.z * 3.6 + uTime * 0.018);
-          float n1 = fbm3(flowA);
-          float n2 = fbm3(flowB + n1 * 1.25);
-          float curtain = pow(smoothstep(0.45, 0.85, n2), 1.8) * upperMask;
-
-          vec3 auroraCol = mix(uAuroraA, uAuroraB, smoothstep(0.32, 0.74, n1));
-          sky += auroraCol * curtain * 0.48;
+          if (upperMask > 0.001) {
+            vec3 flowA = vec3(d.x * 2.4 + uTime * 0.028, d.y * 3.6 - uTime * 0.015, d.z * 2.4);
+            vec3 flowB = vec3(d.x * 3.6 - uTime * 0.022, d.y * 4.8, d.z * 3.6 + uTime * 0.018);
+            float n1 = fbm3(flowA);
+            float n2 = fbm3(flowB + n1 * 1.25);
+            float curtain = pow(smoothstep(0.45, 0.85, n2), 1.8) * upperMask;
+            vec3 auroraCol = mix(uAuroraA, uAuroraB, smoothstep(0.32, 0.74, n1));
+            sky += auroraCol * curtain * 0.48;
+          }
 
           // Seamless 3D pinpoint starfield
           vec3 starGrid = d * 52.0;
@@ -389,6 +393,8 @@ export class AtmosphereAndParticles {
       `
     });
     const dome = new THREE.Mesh(geo, mat);
+    dome.matrixAutoUpdate = false;
+    dome.updateMatrix();
     this.fxGroup.add(dome);
   }
 
@@ -450,10 +456,11 @@ export class AtmosphereAndParticles {
 
         void main() {
           float r = length(vWorld.xz);
-          // Fade around pedestal edge & fade smoothly far out
+          // Fade around pedestal edge & fade smoothly far out (skip both FBMs when fully transparent!)
           float innerFade = smoothstep(2.15, 3.8, r);
           float outerFade = 1.0 - smoothstep(5.5, 12.2, r);
           float radialMask = innerFade * outerFade;
+          if (radialMask < 0.002) discard;
 
           vec2 p = vWorld.xz * 0.28;
           float n1 = fbm(p + vec2(uTime * 0.045, -uTime * 0.032));
@@ -473,6 +480,8 @@ export class AtmosphereAndParticles {
       const mesh = new THREE.Mesh(geo, mistMat);
       mesh.position.y = heightsAll[i];
       mesh.rotation.y = i * 0.9;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
       this.mistGroup.add(mesh);
     }
   }
@@ -526,6 +535,8 @@ export class AtmosphereAndParticles {
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.y = 4.05;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     return mesh;
   }
 
@@ -725,6 +736,8 @@ export class AtmosphereAndParticles {
       });
 
       const mesh = new THREE.Mesh(geo, mat);
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
       this.ribbonGroup.add(mesh);
     };
 

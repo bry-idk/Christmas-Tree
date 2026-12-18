@@ -26,8 +26,8 @@ const FinalAtmosphereShader = {
     uniform float uChromatic;
     varying vec2 vUv;
 
-    float rand(vec2 co) {
-      return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
+    float ign(vec2 p) {
+      return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
     }
 
     void main() {
@@ -51,8 +51,8 @@ const FinalAtmosphereShader = {
       float vig = 1.0 - smoothstep(0.42, 0.92, dist) * uVignette;
       col *= vig;
 
-      // Tiny linear dither to avoid dark gradient banding
-      col += (rand(vUv * 512.0) - 0.5) * 0.0025;
+      // Trig-free Interleaved Gradient Noise dither to prevent dark gradient banding
+      col += (ign(gl_FragCoord.xy) - 0.5) * 0.0025;
 
       gl_FragColor = vec4(col, 1.0);
     }
@@ -67,6 +67,7 @@ export class PostProcessingPipeline {
   public readonly outputPass: OutputPass;
 
   private readonly fxGroups: THREE.Object3D[];
+  private readonly prevFxVis: boolean[];
   private readonly quality: QualityProfile;
   private gtaoEnabled: boolean;
   private gtaoDebugAO = false;
@@ -81,6 +82,7 @@ export class PostProcessingPipeline {
     quality: QualityProfile
   ) {
     this.fxGroups = fxGroups;
+    this.prevFxVis = new Array<boolean>(fxGroups.length);
     this.quality = quality;
     this.gtaoEnabled = quality.enableGTAOByDefault;
 
@@ -125,16 +127,18 @@ export class PostProcessingPipeline {
     this.gtaoPass.output = GTAOPass.OUTPUT.Default;
     this.gtaoPass.enabled = this.gtaoEnabled;
 
-    // Exclude transparent / additive / skyDome fxGroups during GTAO pre-pass & output
+    // Exclude transparent / additive / skyDome fxGroups during GTAO pre-pass & output (zero GC per frame)
     const originalGtaoRender = this.gtaoPass.render.bind(this.gtaoPass);
     this.gtaoPass.render = (ren, writeBuffer, readBuffer, deltaTime, maskActive) => {
-      const prevVis = this.fxGroups.map((g) => g.visible);
-      for (const g of this.fxGroups) g.visible = false;
+      for (let i = 0; i < this.fxGroups.length; i++) {
+        this.prevFxVis[i] = this.fxGroups[i].visible;
+        this.fxGroups[i].visible = false;
+      }
       try {
         originalGtaoRender(ren, writeBuffer, readBuffer, deltaTime, maskActive);
       } finally {
         for (let i = 0; i < this.fxGroups.length; i++) {
-          this.fxGroups[i].visible = prevVis[i];
+          this.fxGroups[i].visible = this.prevFxVis[i];
         }
       }
     };

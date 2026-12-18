@@ -17,6 +17,7 @@ interface OrnamentAnchor {
   phase: number;
   speed: number;
   amp: number;
+  anchorMatrix: THREE.Matrix4;
 }
 
 const TIER_SPECS: TierSpec[] = [
@@ -63,6 +64,16 @@ export class MagicalTree {
   private readonly astrolabeRingA: THREE.Mesh;
   private readonly astrolabeRingB: THREE.Mesh;
   private readonly ornamentPivots: OrnamentAnchor[] = [];
+  private hookInstancedMesh!: THREE.InstancedMesh;
+  private capInstancedMesh!: THREE.InstancedMesh;
+  private readonly tmpMatA = new THREE.Matrix4();
+  private readonly tmpMatB = new THREE.Matrix4();
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpEuler = new THREE.Euler();
+  private readonly tmpZeroVec = new THREE.Vector3(0, 0, 0);
+  private readonly tmpOneScale = new THREE.Vector3(1, 1, 1);
+  private readonly hookOffsetMat = new THREE.Matrix4().makeTranslation(0, -0.01, 0);
+  private readonly capOffsetMat = new THREE.Matrix4().makeTranslation(0, -0.032, 0);
   private readonly barkMaterial: THREE.MeshStandardMaterial;
   private readonly quality: QualityProfile;
 
@@ -150,11 +161,27 @@ export class MagicalTree {
     this.astrolabeRingB.rotation.y = -elapsed * 0.48;
     this.astrolabeRingB.rotation.z = -Math.PI * 0.28 + Math.cos(elapsed * 0.35) * 0.1;
 
-    // Gentle ornament sway
-    for (const item of this.ornamentPivots) {
-      item.pivot.rotation.z = Math.sin(elapsed * item.speed + item.phase) * item.amp;
-      item.pivot.rotation.x = Math.cos(elapsed * item.speed * 0.8 + item.phase) * (item.amp * 0.65);
+    // Gentle ornament sway + batched instanced hooks/caps (cuts 80 draw calls down to 2!)
+    for (let i = 0; i < this.ornamentPivots.length; i++) {
+      const item = this.ornamentPivots[i];
+      const rz = Math.sin(elapsed * item.speed + item.phase) * item.amp;
+      const rx = Math.cos(elapsed * item.speed * 0.8 + item.phase) * (item.amp * 0.65);
+      item.pivot.rotation.z = rz;
+      item.pivot.rotation.x = rx;
+
+      this.tmpEuler.set(rx, 0, rz);
+      this.tmpQuat.setFromEuler(this.tmpEuler);
+      this.tmpMatA.compose(this.tmpZeroVec, this.tmpQuat, this.tmpOneScale);
+      this.tmpMatA.premultiply(item.anchorMatrix);
+
+      this.tmpMatB.multiplyMatrices(this.tmpMatA, this.hookOffsetMat);
+      this.hookInstancedMesh.setMatrixAt(i, this.tmpMatB);
+
+      this.tmpMatB.multiplyMatrices(this.tmpMatA, this.capOffsetMat);
+      this.capInstancedMesh.setMatrixAt(i, this.tmpMatB);
     }
+    this.hookInstancedMesh.instanceMatrix.needsUpdate = true;
+    this.capInstancedMesh.instanceMatrix.needsUpdate = true;
   }
 
   private buildTrunk(): THREE.MeshStandardMaterial {
@@ -198,6 +225,8 @@ export class MagicalTree {
     trunk.position.y = 0.52;
     trunk.castShadow = true;
     trunk.receiveShadow = true;
+    trunk.matrixAutoUpdate = false;
+    trunk.updateMatrix();
     this.group.add(trunk);
     return mat;
   }
@@ -300,24 +329,30 @@ export class MagicalTree {
           // Subtle subsurface-like enchanted violet rim glow + delicate translucent edge lift
           vec3 sssGlow = uGlowColor * fresnel * (0.48 + 0.14 * sin(uTime * 1.2 + vTierData.y * 5.0));
 
-          // Layered enchanted micro frost-diamond sparkle glints (much denser & clearer)
+          // Layered enchanted micro frost-diamond sparkle glints (branch-skipped for ~84-90% of pixels!)
           vec3 fineGrid = vWorldPos * 36.0;
           vec3 fineCell = floor(fineGrid);
-          vec3 fineLocal = fract(fineGrid) - 0.5;
           float rnd1 = hash31(fineCell);
-          float pin1 = smoothstep(0.28, 0.02, length(fineLocal));
-          float twinkle1 = 0.32 + 0.68 * (sin(uTime * (2.2 + rnd1 * 4.5) + rnd1 * 42.0) * 0.5 + 0.5);
-          float view1 = 0.55 + 0.85 * pow(max(0.0, sin(dot(vWorldPos, viewDirW) * 11.0 + rnd1 * 23.0)), 4.0);
-          float fineSparkle = step(0.84, rnd1) * pin1 * twinkle1 * view1;
+          float fineSparkle = 0.0;
+          if (rnd1 > 0.84) {
+            vec3 fineLocal = fract(fineGrid) - 0.5;
+            float pin1 = smoothstep(0.28, 0.02, length(fineLocal));
+            float twinkle1 = 0.32 + 0.68 * (sin(uTime * (2.2 + rnd1 * 4.5) + rnd1 * 42.0) * 0.5 + 0.5);
+            float view1 = 0.55 + 0.85 * pow(max(0.0, sin(dot(vWorldPos, viewDirW) * 11.0 + rnd1 * 23.0)), 4.0);
+            fineSparkle = pin1 * twinkle1 * view1;
+          }
 
           vec3 starGrid = vWorldPos * 18.5 + vec3(4.1, 2.7, 8.3);
           vec3 starCell = floor(starGrid);
-          vec3 starLocal = fract(starGrid) - 0.5;
           float rnd2 = hash31(starCell);
-          float dStar = abs(starLocal.x) + abs(starLocal.y) + abs(starLocal.z);
-          float pin2 = smoothstep(0.26, 0.0, dStar);
-          float twinkle2 = 0.25 + 0.75 * (sin(uTime * (1.9 + rnd2 * 3.8) + rnd2 * 31.0) * 0.5 + 0.5);
-          float starSparkle = step(0.905, rnd2) * pin2 * twinkle2;
+          float starSparkle = 0.0;
+          if (rnd2 > 0.905) {
+            vec3 starLocal = fract(starGrid) - 0.5;
+            float dStar = abs(starLocal.x) + abs(starLocal.y) + abs(starLocal.z);
+            float pin2 = smoothstep(0.26, 0.0, dStar);
+            float twinkle2 = 0.25 + 0.75 * (sin(uTime * (1.9 + rnd2 * 3.8) + rnd2 * 31.0) * 0.5 + 0.5);
+            starSparkle = pin2 * twinkle2;
+          }
 
           vec3 sparkleColor1 = mix(vec3(1.0, 0.94, 1.0), vec3(0.88, 0.78, 1.0), fract(rnd1 * 5.7));
           vec3 sparkleColor2 = mix(vec3(1.0, 0.95, 1.0), vec3(1.0, 0.90, 0.68), fract(rnd2 * 7.3));
@@ -388,6 +423,8 @@ export class MagicalTree {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.renderOrder = 2;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
       mesh.name = `tree-tier-${tierIdx}`;
       this.group.add(mesh);
     });
@@ -636,6 +673,8 @@ export class MagicalTree {
     });
     const wire = new THREE.Mesh(wireGeo, wireMat);
     wire.castShadow = !this.quality.isMobile;
+    wire.matrixAutoUpdate = false;
+    wire.updateMatrix();
     this.group.add(wire);
 
     // Chasing Fairy Light Bulbs
@@ -715,6 +754,8 @@ export class MagicalTree {
     bulbGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
     bulbGeo.setAttribute('aBulbColor', new THREE.InstancedBufferAttribute(paletteColors, 3));
     bulbs.instanceMatrix.needsUpdate = true;
+    bulbs.matrixAutoUpdate = false;
+    bulbs.updateMatrix();
     this.group.add(bulbs);
   }
 
@@ -858,6 +899,12 @@ export class MagicalTree {
         ];
 
     const count = mob ? 30 : 40;
+    this.hookInstancedMesh = new THREE.InstancedMesh(hookGeo, capMat, count);
+    this.capInstancedMesh = new THREE.InstancedMesh(capGeo, capMat, count);
+    this.hookInstancedMesh.frustumCulled = false;
+    this.capInstancedMesh.frustumCulled = false;
+    this.group.add(this.hookInstancedMesh, this.capInstancedMesh);
+
     for (let i = 0; i < count; i++) {
       // Distribute cleanly from bottom tier up to 6th tier avoiding exact overlap
       const t = 0.08 + (i / count) * 0.86;
@@ -870,17 +917,12 @@ export class MagicalTree {
       const anchor = new THREE.Group();
       anchor.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
       anchor.rotation.y = -angle;
+      anchor.updateMatrix();
+      const anchorMatrix = anchor.matrix.clone();
+      anchor.matrixAutoUpdate = false;
 
       const pivot = new THREE.Group();
       anchor.add(pivot);
-
-      const hook = new THREE.Mesh(hookGeo, capMat);
-      hook.position.y = -0.01;
-      pivot.add(hook);
-
-      const cap = new THREE.Mesh(capGeo, capMat);
-      cap.position.y = -0.032;
-      pivot.add(cap);
 
       const shapeIdx = i % 4;
       const mat = ornamentMaterials[i % ornamentMaterials.length];
@@ -903,6 +945,8 @@ export class MagicalTree {
 
       body.castShadow = this.quality.enableOrnamentShadows;
       body.receiveShadow = this.quality.enableOrnamentShadows;
+      body.matrixAutoUpdate = false;
+      body.updateMatrix();
       pivot.add(body);
 
       this.group.add(anchor);
@@ -910,7 +954,8 @@ export class MagicalTree {
         pivot,
         phase: i * 0.77,
         speed: 1.05 + (i % 5) * 0.16,
-        amp: 0.032 + (i % 3) * 0.01
+        amp: 0.032 + (i % 3) * 0.01,
+        anchorMatrix
       });
     }
   }

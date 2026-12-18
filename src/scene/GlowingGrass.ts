@@ -9,7 +9,7 @@ export class GlowingGrass {
     uPulseProgress: { value: number };
     uPulseStrength: { value: number };
     uFogColor: { value: THREE.Color };
-    uFogDensity: { value: number };
+    uFogDensitySq: { value: number };
   };
 
   private readonly glowDiscUniforms: {
@@ -27,7 +27,7 @@ export class GlowingGrass {
       uPulseProgress: { value: -0.2 },
       uPulseStrength: { value: 0 },
       uFogColor: { value: fogColor.clone() },
-      uFogDensity: { value: fogDensity }
+      uFogDensitySq: { value: fogDensity * fogDensity }
     };
 
     this.glowDiscUniforms = {
@@ -42,7 +42,7 @@ export class GlowingGrass {
 
   public setFog(color: THREE.Color, density: number): void {
     this.uniforms.uFogColor.value.copy(color);
-    this.uniforms.uFogDensity.value = density;
+    this.uniforms.uFogDensitySq.value = density * density;
   }
 
   public setVisible(enabled: boolean): void {
@@ -115,6 +115,8 @@ export class GlowingGrass {
 
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.y = -0.056;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     this.fxGroup.add(mesh);
   }
 
@@ -174,17 +176,15 @@ export class GlowingGrass {
 
         varying float vTip;
         varying float vGlow;
-        varying float vDepth;
-        varying float vSeed;
+        varying float vDepthSq;
         varying float vPulse;
 
         void main() {
           vTip = uv.y;
-          vSeed = aSeed.x;
           float bendFactor = uv.y * uv.y;
 
-          // Instance base world position for coherent wind gusts
-          vec3 instCenter = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          // Read world translation column directly (skips full 4x4 matrix-vector multiply!)
+          vec3 instCenter = instanceMatrix[3].xyz;
 
           // Travelling organic wind waves
           float gust = sin(instCenter.x * 0.55 + uTime * 1.45 + aSeed.x * 0.45)
@@ -199,24 +199,23 @@ export class GlowingGrass {
           pos.z += (gust * 0.09 + pulse * 0.18) * bendFactor * aSeed.z;
           pos.y *= 1.0 - abs(gust) * 0.04 * bendFactor;
 
-          // Subtle traveling bioluminescent wave across the meadow
+          // Subtle traveling bioluminescent wave across the meadow (shimmer pre-multiplied on CPU!)
           float bioWave = sin(instCenter.x * 0.65 - instCenter.z * 0.5 - uTime * 1.25 + aSeed.x * 1.2) * 0.5 + 0.5;
           float edgeFade = 1.0 - smoothstep(0.68, 1.0, aSeed.w);
           vGlow = (0.35 + 0.65 * bioWave) * aSeed.y * edgeFade + pulse * 1.2;
 
           vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(pos, 1.0);
-          vDepth = -mvPosition.z;
+          vDepthSq = mvPosition.z * mvPosition.z;
           gl_Position = projectionMatrix * mvPosition;
         }
       `,
       fragmentShader: /* glsl */ `
         uniform vec3 uFogColor;
-        uniform float uFogDensity;
+        uniform float uFogDensitySq;
 
         varying float vTip;
         varying float vGlow;
-        varying float vDepth;
-        varying float vSeed;
+        varying float vDepthSq;
         varying float vPulse;
 
         void main() {
@@ -229,14 +228,13 @@ export class GlowingGrass {
 
           // Bioluminescent green tip illumination (rich emerald contrast, subtle HDR bloom)
           float glowMask = smoothstep(0.36, 1.0, vTip);
-          float shimmer = 0.85 + 0.15 * sin(vSeed * 19.0);
-          vec3 emissive = vec3(0.10, 0.95, 0.38) * glowMask * (0.42 + 0.68 * vGlow) * shimmer;
+          vec3 emissive = vec3(0.10, 0.95, 0.38) * glowMask * (0.42 + 0.68 * vGlow);
           emissive += vec3(0.24, 1.25, 0.62) * glowMask * vPulse * 0.65;
 
           vec3 col = base * (0.58 + 0.52 * vTip) + emissive;
 
-          // Match scene exponential fog cleanly
-          float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
+          // Match scene exponential fog cleanly (pre-squared density & depth!)
+          float fogFactor = 1.0 - exp(-uFogDensitySq * vDepthSq);
           col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
           gl_FragColor = vec4(col, 1.0);
@@ -284,14 +282,18 @@ export class GlowingGrass {
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
 
-      seeds[i * 4] = rand() * 10.0; // phase
-      seeds[i * 4 + 1] = 0.65 + rand() * 0.55; // glow strength variance
+      const phase = rand() * 10.0;
+      const shimmer = 0.85 + 0.15 * Math.sin(phase * 19.0);
+      seeds[i * 4] = phase; // phase
+      seeds[i * 4 + 1] = (0.65 + rand() * 0.55) * shimmer; // glow strength + precomputed shimmer
       seeds[i * 4 + 2] = 0.7 + rand() * 0.7; // bend factor
       seeds[i * 4 + 3] = u; // normalized radial distance
     }
 
     bladeGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4));
     mesh.instanceMatrix.needsUpdate = true;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
 
     this.fxGroup.add(mesh);
   }

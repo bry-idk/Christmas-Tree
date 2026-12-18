@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createMoonstoneTextures } from './ProceduralTextures';
 import { MOODS, MoodId } from './Moods';
 import type { QualityProfile } from './Quality';
@@ -252,6 +253,8 @@ export class PedestalAndGifts {
     const mainDisc = new THREE.Mesh(discGeo, stoneMat);
     mainDisc.receiveShadow = true;
     mainDisc.castShadow = true;
+    mainDisc.matrixAutoUpdate = false;
+    mainDisc.updateMatrix();
     this.group.add(mainDisc);
 
     // Lower dark obsidian plinth step + subtle golden brass trim inlay
@@ -263,6 +266,8 @@ export class PedestalAndGifts {
     const baseStep = new THREE.Mesh(new THREE.CylinderGeometry(2.86, 2.94, 0.09, discSegs), baseMat);
     baseStep.position.y = -0.02;
     baseStep.receiveShadow = true;
+    baseStep.matrixAutoUpdate = false;
+    baseStep.updateMatrix();
     this.group.add(baseStep);
 
     const trimMat = new THREE.MeshStandardMaterial({
@@ -273,6 +278,8 @@ export class PedestalAndGifts {
     const trimRing = new THREE.Mesh(new THREE.TorusGeometry(2.745, 0.012, 8, discSegs), trimMat);
     trimRing.rotation.x = Math.PI / 2;
     trimRing.position.y = 0.035;
+    trimRing.matrixAutoUpdate = false;
+    trimRing.updateMatrix();
     this.group.add(trimRing);
 
     // Wide sanctuary floor disc extending seamlessly into exponential fog
@@ -285,6 +292,8 @@ export class PedestalAndGifts {
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -0.065;
     floor.receiveShadow = true;
+    floor.matrixAutoUpdate = false;
+    floor.updateMatrix();
     this.group.add(floor);
   }
 
@@ -333,6 +342,7 @@ export class PedestalAndGifts {
           float arcWave = 0.55 + 0.45 * sin(ang * 3.0 - uTime * 1.15);
 
           float pattern = (outerLine + innerLine * 0.75 + midCircle * 0.45 + ticks * 0.9 + glyph * 0.85) * arcWave;
+          if (pattern < 0.003) discard;
           float boost = 1.0 + uPulseStrength * 1.25;
           vec3 col = mix(uColor, vec3(1.0, 0.88, 0.65), glyph * 0.35 + uPulseStrength * 0.3);
           gl_FragColor = vec4(col * pattern * 1.25 * boost, clamp(pattern * 0.72 * boost, 0.0, 0.95));
@@ -342,6 +352,8 @@ export class PedestalAndGifts {
 
     const ringMesh = new THREE.Mesh(ringGeo, mat);
     ringMesh.position.y = PEDESTAL_TOP_Y + 0.004;
+    ringMesh.matrixAutoUpdate = false;
+    ringMesh.updateMatrix();
     this.fxGroup.add(ringMesh);
   }
 
@@ -372,41 +384,61 @@ export class PedestalAndGifts {
           emissiveIntensity: 0.48
         });
 
-    for (const loc of clusterLocations) {
-      const cluster = new THREE.Group();
-      cluster.position.set(loc.x, PEDESTAL_TOP_Y - 0.02, loc.z);
-      cluster.rotation.y = loc.rot;
-      cluster.scale.setScalar(loc.scale);
+    // Merge all 32 crystal shard parts into 1 single draw call (zero visual change!)
+    const crystalGeos: THREE.BufferGeometry[] = [];
+    const clusterMat4 = new THREE.Matrix4();
+    const shardMat4 = new THREE.Matrix4();
+    const partMat4 = new THREE.Matrix4();
+    const combinedMat4 = new THREE.Matrix4();
+    const euler = new THREE.Euler();
+    const quat = new THREE.Quaternion();
+    const pos = new THREE.Vector3();
+    const scaleVec = new THREE.Vector3();
 
-      const shards = [
-        { h: 0.42, r: 0.09, tiltX: 0.12, tiltZ: -0.1, dx: 0, dz: 0 },
-        { h: 0.30, r: 0.072, tiltX: -0.28, tiltZ: 0.24, dx: 0.09, dz: 0.06 },
-        { h: 0.25, r: 0.065, tiltX: 0.26, tiltZ: 0.32, dx: -0.08, dz: 0.05 },
-        { h: 0.19, r: 0.052, tiltX: -0.18, tiltZ: -0.34, dx: 0.03, dz: -0.08 }
-      ];
+    const shards = [
+      { h: 0.42, r: 0.09, tiltX: 0.12, tiltZ: -0.1, dx: 0, dz: 0 },
+      { h: 0.30, r: 0.072, tiltX: -0.28, tiltZ: 0.24, dx: 0.09, dz: 0.06 },
+      { h: 0.25, r: 0.065, tiltX: 0.26, tiltZ: 0.32, dx: -0.08, dz: 0.05 },
+      { h: 0.19, r: 0.052, tiltX: -0.18, tiltZ: -0.34, dx: 0.03, dz: -0.08 }
+    ];
+
+    for (const loc of clusterLocations) {
+      euler.set(0, loc.rot, 0);
+      quat.setFromEuler(euler);
+      pos.set(loc.x, PEDESTAL_TOP_Y - 0.02, loc.z);
+      scaleVec.setScalar(loc.scale);
+      clusterMat4.compose(pos, quat, scaleVec);
 
       for (const s of shards) {
-        const shardGroup = new THREE.Group();
-        shardGroup.position.set(s.dx, 0, s.dz);
-        shardGroup.rotation.set(s.tiltX, 0, s.tiltZ);
+        euler.set(s.tiltX, 0, s.tiltZ);
+        quat.setFromEuler(euler);
+        pos.set(s.dx, 0, s.dz);
+        scaleVec.setScalar(1);
+        shardMat4.compose(pos, quat, scaleVec);
 
         const shaftGeo = new THREE.CylinderGeometry(s.r * 0.86, s.r, s.h * 0.72, 6);
+        partMat4.makeTranslation(0, s.h * 0.36, 0);
+        combinedMat4.multiplyMatrices(clusterMat4, shardMat4).multiply(partMat4);
+        shaftGeo.applyMatrix4(combinedMat4);
+        crystalGeos.push(shaftGeo);
+
         const tipGeo = new THREE.ConeGeometry(s.r * 0.86, s.h * 0.34, 6);
-
-        const shaft = new THREE.Mesh(shaftGeo, this.crystalMaterial);
-        shaft.position.y = s.h * 0.36;
-        shaft.castShadow = true;
-        shaft.receiveShadow = true;
-
-        const tip = new THREE.Mesh(tipGeo, this.crystalMaterial);
-        tip.position.y = s.h * 0.72 + s.h * 0.17;
-        tip.castShadow = true;
-
-        shardGroup.add(shaft, tip);
-        cluster.add(shardGroup);
+        partMat4.makeTranslation(0, s.h * 0.72 + s.h * 0.17, 0);
+        combinedMat4.multiplyMatrices(clusterMat4, shardMat4).multiply(partMat4);
+        tipGeo.applyMatrix4(combinedMat4);
+        crystalGeos.push(tipGeo);
       }
+    }
 
-      this.group.add(cluster);
+    const mergedCrystals = mergeGeometries(crystalGeos, false);
+    for (const g of crystalGeos) g.dispose();
+    if (mergedCrystals) {
+      const crystalsMesh = new THREE.Mesh(mergedCrystals, this.crystalMaterial);
+      crystalsMesh.castShadow = true;
+      crystalsMesh.receiveShadow = true;
+      crystalsMesh.matrixAutoUpdate = false;
+      crystalsMesh.updateMatrix();
+      this.group.add(crystalsMesh);
     }
   }
 
@@ -493,50 +525,58 @@ export class PedestalAndGifts {
       this.giftRibbonMats.set(data.style, ribbonMat);
     }
 
-    const boxGeo = new THREE.BoxGeometry(w, h, d);
-    const boxMesh = new THREE.Mesh(boxGeo, boxMat);
-    boxMesh.position.y = h * 0.5;
-    boxMesh.castShadow = true;
-    boxMesh.receiveShadow = true;
-    boxMesh.userData.giftData = data;
-    giftGroup.add(boxMesh);
-
-    // Subtle lid overhang
-    const lidMesh = new THREE.Mesh(new THREE.BoxGeometry(w + 0.024, h * 0.22, d + 0.024), boxMat);
-    lidMesh.position.y = h * 0.91;
-    lidMesh.castShadow = true;
-    lidMesh.receiveShadow = true;
-    lidMesh.userData.giftData = data;
-    giftGroup.add(lidMesh);
-
-    // Crossed ribbons
-    const ribA = new THREE.Mesh(new THREE.BoxGeometry(w + 0.032, h + 0.015, 0.055), ribbonMat);
-    ribA.position.y = h * 0.51;
-    ribA.userData.giftData = data;
-    giftGroup.add(ribA);
-
-    const ribB = new THREE.Mesh(new THREE.BoxGeometry(0.055, h + 0.015, d + 0.032), ribbonMat);
-    ribB.position.y = h * 0.51;
-    ribB.userData.giftData = data;
-    giftGroup.add(ribB);
-
-    // Sculpted bow loops on top (shared geometries)
-    const bowGroup = new THREE.Group();
-    bowGroup.position.y = h * 1.03;
-    for (let k = 0; k < 4; k++) {
-      const loop = new THREE.Mesh(this.bowLoopGeo, ribbonMat);
-      const a = (k * Math.PI) / 2 + Math.PI / 4;
-      loop.rotation.y = a;
-      loop.rotation.x = Math.PI * 0.35;
-      loop.position.set(Math.cos(a) * 0.032, 0.022, Math.sin(a) * 0.032);
-      loop.userData.giftData = data;
-      bowGroup.add(loop);
+    // Merge box+lid into 1 mesh and all ribbons+bow loops+knot into 1 mesh (9 draw calls -> 2!)
+    const bodyGeo = new THREE.BoxGeometry(w, h, d);
+    bodyGeo.translate(0, h * 0.5, 0);
+    const lidGeo = new THREE.BoxGeometry(w + 0.024, h * 0.22, d + 0.024);
+    lidGeo.translate(0, h * 0.91, 0);
+    const mergedBoxGeo = mergeGeometries([bodyGeo, lidGeo], false);
+    bodyGeo.dispose();
+    lidGeo.dispose();
+    if (mergedBoxGeo) {
+      const boxMesh = new THREE.Mesh(mergedBoxGeo, boxMat);
+      boxMesh.castShadow = true;
+      boxMesh.receiveShadow = true;
+      boxMesh.userData.giftData = data;
+      giftGroup.add(boxMesh);
     }
-    const knot = new THREE.Mesh(this.bowKnotGeo, ribbonMat);
-    knot.position.y = 0.02;
-    knot.userData.giftData = data;
-    bowGroup.add(knot);
-    giftGroup.add(bowGroup);
+
+    const ribParts: THREE.BufferGeometry[] = [];
+    const ribAGeo = new THREE.BoxGeometry(w + 0.032, h + 0.015, 0.055);
+    ribAGeo.translate(0, h * 0.51, 0);
+    ribParts.push(ribAGeo);
+
+    const ribBGeo = new THREE.BoxGeometry(0.055, h + 0.015, d + 0.032);
+    ribBGeo.translate(0, h * 0.51, 0);
+    ribParts.push(ribBGeo);
+
+    const bowY = h * 1.03;
+    const mat4 = new THREE.Matrix4();
+    const euler = new THREE.Euler();
+    const quat = new THREE.Quaternion();
+    const pos = new THREE.Vector3();
+    const oneScale = new THREE.Vector3(1, 1, 1);
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 2 + Math.PI / 4;
+      const loopG = this.bowLoopGeo.clone();
+      euler.set(Math.PI * 0.35, a, 0);
+      quat.setFromEuler(euler);
+      pos.set(Math.cos(a) * 0.032, bowY + 0.022, Math.sin(a) * 0.032);
+      mat4.compose(pos, quat, oneScale);
+      loopG.applyMatrix4(mat4);
+      ribParts.push(loopG);
+    }
+    const knotG = this.bowKnotGeo.clone();
+    knotG.translate(0, bowY + 0.02, 0);
+    ribParts.push(knotG);
+
+    const mergedRibbonGeo = mergeGeometries(ribParts, false);
+    for (const g of ribParts) g.dispose();
+    if (mergedRibbonGeo) {
+      const ribbonMesh = new THREE.Mesh(mergedRibbonGeo, ribbonMat);
+      ribbonMesh.userData.giftData = data;
+      giftGroup.add(ribbonMesh);
+    }
 
     this.giftsGroup.add(giftGroup);
 
