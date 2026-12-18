@@ -19,4 +19,12 @@ npm run dev
 npm run build
 ```
 
+## Herramientas vgpu / WGSL
+El proyecto incluye `vgpu` (`wgslVitePlugin` en Vite, shader WGSL portable en `src/shaders/crystalField.wgsl` y scripts de verificación en GPU):
+```bash
+npm run vgpu:doctor   # Verifica el adaptador WebGPU/Dawn local
+npm run vgpu:check    # Valida y refleja src/shaders/crystalField.wgsl
+npm run vgpu:verify   # Renderiza y verifica píxeles offscreen con vgpu/node
+```
+
 Cada push a la rama `main` compila y publica automáticamente el sitio en GitHub Pages.

@@ -10,6 +10,7 @@ import { detectQualityProfile } from './scene/Quality';
 import { MoodId } from './scene/Moods';
 import { MagicAudio } from './audio/MagicAudio';
 import { GiftService, StoredGift } from './services/GiftService';
+import { AdaptiveFramePacer, probeGpuDiagnostics } from './services/GpuDiagnostics';
 
 const STYLE_LABELS: Record<GiftStyleId, string> = {
   amatista: 'Amatista & Oro',
@@ -269,6 +270,13 @@ const rngFog = document.getElementById('rng-fog') as HTMLInputElement;
 const valFog = document.getElementById('val-fog')!;
 const chkParticles = document.getElementById('chk-particles') as HTMLInputElement;
 const chkAutorotate = document.getElementById('chk-autorotate') as HTMLInputElement;
+const gpuStatusEl = document.getElementById('gpu-status')!;
+
+void probeGpuDiagnostics(sceneMgr.renderer.capabilities.isWebGL2).then((info) => {
+  const wgslState = info.webgpuAvailable ? 'WebGPU listo' : 'Modo estándar';
+  const adapter = info.adapterSummary ? ` · ${info.adapterSummary}` : '';
+  gpuStatusEl.textContent = `${info.rendererLabel} · ${wgslState}${adapter}`;
+});
 
 chkGtao.checked = post.isGTAOEnabled();
 
@@ -393,12 +401,13 @@ giftForm.addEventListener('submit', (e) => {
 });
 
 // Throttled resize handler
+let dynamicPrScale = 1.0;
 let resizeRaf: number | null = null;
 function applyResize(): void {
   resizeRaf = null;
   const w = window.innerWidth;
   const h = window.innerHeight;
-  const pr = Math.min(window.devicePixelRatio, quality.maxPixelRatio);
+  const pr = Math.max(0.85, Math.min(window.devicePixelRatio, quality.maxPixelRatio) * dynamicPrScale);
   sceneMgr.renderer.setPixelRatio(pr);
   sceneMgr.resize(w, h);
   atmosphere.setPixelRatio(pr);
@@ -412,6 +421,7 @@ window.addEventListener('resize', () => {
 
 // Render loop (pauses cleanly when tab is hidden)
 const clock = new THREE.Clock();
+const framePacer = new AdaptiveFramePacer();
 let rafId: number | null = null;
 let prevDropActive = false;
 
@@ -419,6 +429,12 @@ function animate(): void {
   rafId = requestAnimationFrame(animate);
   const delta = Math.min(0.05, clock.getDelta());
   const elapsed = clock.elapsedTime;
+
+  const newScale = framePacer.tick(delta, quality.isMobile);
+  if (newScale !== null) {
+    dynamicPrScale = newScale;
+    applyResize();
+  }
 
   sceneMgr.update(elapsed);
   tree.update(elapsed, delta);

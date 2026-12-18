@@ -6,14 +6,18 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "vgpu:doctor": "vgpu doctor",
+    "vgpu:check": "vgpu check src/shaders/crystalField.wgsl --require-validation",
+    "vgpu:verify": "node scripts/vgpu-verify.mjs"
   },
   "dependencies": {
-    "three": "^0.174.0"
+    "three": "^0.187.0"
   },
   "devDependencies": {
-    "@types/three": "^0.174.0",
+    "@types/three": "^0.187.0",
     "typescript": "^5.7.2",
+    "vgpu": "^0.6.0",
     "vite": "^6.2.0"
   }
 }

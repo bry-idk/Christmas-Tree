@@ -391,6 +391,12 @@ body {
   cursor: pointer;
 }
 
+.gpu-status {
+  font-size: 0.78rem;
+  line-height: 1.38;
+  color: var(--text-muted);
+}
+
 .restore-hud {
   position: fixed;
   top: 24px;
@@ -738,12 +744,23 @@ body {
   }
 
   .studio-drawer {
-    top: 68px;
-    right: 16px;
-    left: 16px;
+    top: 64px;
+    right: 14px;
+    left: 14px;
     width: auto;
-    max-height: calc(100dvh - 96px);
-    background: rgba(17, 8, 34, 0.88);
+    padding: 14px;
+    max-height: calc(100dvh - 235px);
+    background: rgba(17, 8, 34, 0.9);
+  }
+
+  .studio-drawer .drawer-header {
+    margin-bottom: 8px;
+  }
+
+  .studio-drawer .drawer-section {
+    padding-top: 9px;
+    margin-top: 9px;
+    gap: 8px;
   }
 
   .editorial-card {
