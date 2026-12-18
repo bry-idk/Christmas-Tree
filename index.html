@@ -146,6 +146,26 @@
         </div>
 
         <div class="drawer-section">
+          <span class="section-label">Captura 9:16</span>
+          <div class="capture-grid">
+            <button id="btn-save-photo" type="button" class="capture-btn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
+              <span>Guardar foto</span>
+            </button>
+            <button id="btn-record-video" type="button" class="capture-btn capture-btn-rec">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="12" r="3.5" fill="currentColor" />
+              </svg>
+              <span>Grabar video</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
           <span class="section-label">Motor gráfico</span>
           <p id="gpu-status" class="gpu-status">Detectando capacidades…</p>
         </div>
@@ -154,6 +174,16 @@
 
     <!-- Restore HUD pill when hidden -->
     <button id="btn-show-hud" class="restore-hud hidden" title="Mostrar interfaz (H)">Mostrar interfaz</button>
+
+    <!-- Active recording indicator pill -->
+    <button id="btn-stop-recording" type="button" class="recording-pill hidden" aria-label="Detener grabación">
+      <span class="rec-dot"></span>
+      <span id="rec-timer">0:00</span>
+      <span class="rec-label">· Detener</span>
+    </button>
+
+    <!-- Feedback toast -->
+    <div id="capture-toast" class="capture-toast hidden" role="status" aria-live="polite"></div>
 
     <!-- Gift Tooltip on 3D Click -->
     <div id="gift-tooltip" class="gift-tooltip hidden">

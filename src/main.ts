@@ -11,6 +11,7 @@ import { MoodId } from './scene/Moods';
 import { MagicAudio } from './audio/MagicAudio';
 import { GiftService, StoredGift } from './services/GiftService';
 import { AdaptiveFramePacer, probeGpuDiagnostics } from './services/GpuDiagnostics';
+import { canRecordVideo, exportPhoto9x16, VideoRecorder9x16 } from './services/MediaCapture';
 
 const STYLE_LABELS: Record<GiftStyleId, string> = {
   amatista: 'Amatista & Oro',
@@ -419,6 +420,148 @@ window.addEventListener('resize', () => {
   }
 });
 
+// 9:16 Photo Capture & Video Recording
+const btnSavePhoto = document.getElementById('btn-save-photo') as HTMLButtonElement;
+const btnRecordVideo = document.getElementById('btn-record-video') as HTMLButtonElement;
+const btnStopRecording = document.getElementById('btn-stop-recording') as HTMLButtonElement;
+const recTimerEl = document.getElementById('rec-timer')!;
+const captureToastEl = document.getElementById('capture-toast')!;
+let toastTimer: number | null = null;
+let recTimerInterval: number | null = null;
+let videoRecorder: VideoRecorder9x16 | null = null;
+
+function showCaptureToast(message: string): void {
+  captureToastEl.textContent = message;
+  captureToastEl.classList.remove('hidden');
+  if (toastTimer !== null) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    captureToastEl.classList.add('hidden');
+    toastTimer = null;
+  }, 3000);
+}
+
+function formatRecTime(seconds: number): string {
+  const s = Math.floor(seconds);
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function renderPortraitFrame(width: number, height: number, captureNow: () => void): void {
+  const prevW = window.innerWidth;
+  const prevH = window.innerHeight;
+  const prevPr = sceneMgr.renderer.getPixelRatio();
+  const prevAspect = sceneMgr.camera.aspect;
+  const prevPos = sceneMgr.camera.position.clone();
+  const prevTarget = sceneMgr.controls.target.clone();
+
+  // Compute current horizontal orbit angle so the 9:16 photo matches the user's chosen angle
+  const offset = prevPos.clone().sub(prevTarget);
+  const azimuth = Math.atan2(offset.x, offset.z);
+  const targetY = 1.95;
+  const camDist = 13.0;
+  const camY = 3.95;
+
+  sceneMgr.camera.aspect = width / height;
+  sceneMgr.camera.updateProjectionMatrix();
+  sceneMgr.controls.target.set(0, targetY, 0);
+  sceneMgr.camera.position.set(
+    Math.sin(azimuth) * camDist,
+    camY,
+    Math.cos(azimuth) * camDist
+  );
+  sceneMgr.camera.lookAt(0, targetY, 0);
+
+  sceneMgr.renderer.setPixelRatio(1);
+  sceneMgr.renderer.setSize(width, height, false);
+  atmosphere.setPixelRatio(1);
+  post.resize(width, height, 1);
+  post.render();
+
+  // Copy the rendered 9:16 portrait frame before restoring the live viewport
+  captureNow();
+
+  // Restore exact live viewport immediately
+  sceneMgr.camera.aspect = prevAspect;
+  sceneMgr.camera.updateProjectionMatrix();
+  sceneMgr.camera.position.copy(prevPos);
+  sceneMgr.controls.target.copy(prevTarget);
+  sceneMgr.camera.lookAt(prevTarget);
+  sceneMgr.renderer.setPixelRatio(prevPr);
+  sceneMgr.renderer.setSize(prevW, prevH, false);
+  atmosphere.setPixelRatio(prevPr);
+  post.resize(prevW, prevH, prevPr);
+  post.render();
+}
+
+btnSavePhoto.addEventListener('click', () => {
+  hideTooltip();
+  btnSavePhoto.disabled = true;
+  void exportPhoto9x16(canvas, quality.isMobile, 0.5, renderPortraitFrame)
+    .then(() => showCaptureToast('Foto 9:16 guardada'))
+    .catch((err) => {
+      const msg = err instanceof Error ? err.message : 'No se pudo guardar la foto.';
+      showCaptureToast(msg);
+    })
+    .finally(() => {
+      btnSavePhoto.disabled = false;
+    });
+});
+
+if (!canRecordVideo()) {
+  btnRecordVideo.disabled = true;
+  btnRecordVideo.title = 'Tu navegador no soporta grabación de video desde el canvas.';
+}
+
+async function stopActiveRecording(): Promise<void> {
+  if (!videoRecorder || !videoRecorder.isRecording) return;
+  if (recTimerInterval !== null) {
+    window.clearInterval(recTimerInterval);
+    recTimerInterval = null;
+  }
+  btnStopRecording.classList.add('hidden');
+  btnRecordVideo.disabled = !canRecordVideo();
+  const res = await videoRecorder.stop();
+  videoRecorder = null;
+  if (res) {
+    showCaptureToast(`Video 9:16 guardado (${res.filename.endsWith('.mp4') ? 'MP4' : 'WebM'})`);
+  } else {
+    showCaptureToast('No se pudo guardar el video.');
+  }
+}
+
+btnRecordVideo.addEventListener('click', () => {
+  hideTooltip();
+  if (videoRecorder?.isRecording) {
+    void stopActiveRecording();
+    return;
+  }
+  try {
+    videoRecorder = new VideoRecorder9x16(quality.isMobile);
+    const desktopBiasX = window.innerWidth > 900 ? 0.62 : 0.5;
+    videoRecorder.start(canvas, desktopBiasX);
+    studioDrawer.classList.add('hidden');
+    recTimerEl.textContent = '0:00';
+    btnStopRecording.classList.remove('hidden');
+    btnRecordVideo.disabled = true;
+    showCaptureToast('Grabando en 9:16…');
+
+    recTimerInterval = window.setInterval(() => {
+      if (videoRecorder?.isRecording) {
+        recTimerEl.textContent = formatRecTime(videoRecorder.elapsedSeconds);
+      }
+    }, 250);
+  } catch (err) {
+    videoRecorder = null;
+    const msg = err instanceof Error ? err.message : 'No se pudo iniciar la grabación.';
+    showCaptureToast(msg);
+  }
+});
+
+btnStopRecording.addEventListener('click', () => {
+  void stopActiveRecording();
+});
+
 // Render loop (pauses cleanly when tab is hidden)
 const clock = new THREE.Clock();
 const framePacer = new AdaptiveFramePacer();
@@ -447,11 +590,18 @@ function animate(): void {
   atmosphere.update(elapsed, delta);
 
   post.render();
+
+  if (videoRecorder?.isRecording) {
+    videoRecorder.captureFrame(canvas);
+  }
 }
 
 document.addEventListener('visibilitychange', () => {
   audio.setSuspended(document.hidden);
   if (document.hidden) {
+    if (videoRecorder?.isRecording) {
+      void stopActiveRecording();
+    }
     if (rafId !== null) {
       cancelAnimationFrame(rafId);
       rafId = null;
