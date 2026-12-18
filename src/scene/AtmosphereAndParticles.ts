@@ -3,6 +3,13 @@ import { createSparkleSpriteTexture } from './ProceduralTextures';
 import { MOODS, MoodId } from './Moods';
 import type { QualityProfile } from './Quality';
 
+const BURST_COLORS = [
+  new THREE.Color(0xffeaad),
+  new THREE.Color(0xd194ff),
+  new THREE.Color(0xff78e4),
+  new THREE.Color(0x6dffaa)
+];
+
 interface BurstParticle {
   pos: THREE.Vector3;
   vel: THREE.Vector3;
@@ -215,12 +222,6 @@ export class AtmosphereAndParticles {
 
   public emitBurst(origin: THREE.Vector3, count = 64, speedScale = 1.3): void {
     this.hasActiveBurst = true;
-    const colors = [
-      new THREE.Color(0xffeaad),
-      new THREE.Color(0xd194ff),
-      new THREE.Color(0xff78e4),
-      new THREE.Color(0xfff5db)
-    ];
 
     for (let i = 0; i < count; i++) {
       const p = this.burstPool[this.burstCursor];
@@ -238,7 +239,7 @@ export class AtmosphereAndParticles {
       );
       p.age = 0;
       p.life = 1.0 + Math.random() * 1.1;
-      p.color.copy(colors[i % colors.length]);
+      p.color.copy(BURST_COLORS[i % BURST_COLORS.length]);
     }
   }
 

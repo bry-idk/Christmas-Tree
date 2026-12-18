@@ -136,9 +136,20 @@ export class PedestalAndGifts {
 
   public clearGifts(): void {
     for (const g of this.animatedGifts) {
+      this.disposeGiftGeometries(g.group);
       this.giftsGroup.remove(g.group);
     }
     this.animatedGifts.length = 0;
+  }
+
+  private disposeGiftGeometries(group: THREE.Group): void {
+    group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        if (obj.geometry !== this.bowLoopGeo && obj.geometry !== this.bowKnotGeo) {
+          obj.geometry.dispose();
+        }
+      }
+    });
   }
 
   public get giftCount(): number {
@@ -432,6 +443,7 @@ export class PedestalAndGifts {
     let slotIndex: number;
     if (this.animatedGifts.length >= this.giftSlots.length) {
       const oldest = this.animatedGifts.shift()!;
+      this.disposeGiftGeometries(oldest.group);
       this.giftsGroup.remove(oldest.group);
       slotIndex = oldest.slotIndex;
     } else {

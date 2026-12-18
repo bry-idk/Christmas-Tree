@@ -56,16 +56,25 @@ const tooltipSenderEl = document.getElementById('tooltip-sender')!;
 const tooltipMsgEl = document.getElementById('tooltip-msg')!;
 let tooltipHideTimer: number | null = null;
 
+function hideTooltip(): void {
+  tooltipEl.classList.add('hidden');
+  if (tooltipHideTimer !== null) {
+    window.clearTimeout(tooltipHideTimer);
+    tooltipHideTimer = null;
+  }
+}
+
 function showGiftTooltip(gift: GiftData, clientX: number, clientY: number): void {
   tooltipSenderEl.textContent = `De ${gift.sender}`;
   tooltipMsgEl.textContent = `“${gift.message}”`;
   tooltipEl.style.left = `${Math.min(window.innerWidth - 130, Math.max(130, clientX))}px`;
-  tooltipEl.style.top = `${Math.max(90, clientY)}px`;
+  tooltipEl.style.top = `${Math.min(window.innerHeight - 90, Math.max(115, clientY))}px`;
   tooltipEl.classList.remove('hidden');
 
   if (tooltipHideTimer !== null) window.clearTimeout(tooltipHideTimer);
   tooltipHideTimer = window.setTimeout(() => {
     tooltipEl.classList.add('hidden');
+    tooltipHideTimer = null;
   }, 4200);
 }
 
@@ -91,8 +100,16 @@ canvas.addEventListener('pointerup', (e) => {
       audio.playGiftChime();
     }
   } else {
-    tooltipEl.classList.add('hidden');
+    hideTooltip();
   }
+});
+
+// Gracefully guard against mobile WebGL context loss/restoration
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  sceneMgr.requestShadowUpdate();
 });
 
 // Gift Counter & Wishes Book
@@ -108,7 +125,9 @@ function updateGiftCounter(): void {
   if (n === 0) {
     giftHintEl.textContent = 'Sé la primera persona en dejarle algo.';
   } else {
-    giftHintEl.textContent = 'Haz clic sobre cualquier regalo para leer su deseo.';
+    giftHintEl.textContent = quality.isMobile
+      ? 'Toca cualquier regalo para leer su deseo.'
+      : 'Haz clic sobre cualquier regalo para leer su deseo.';
   }
 }
 
@@ -183,6 +202,7 @@ for (const gift of giftService.loadGifts()) {
 updateGiftCounter();
 
 document.getElementById('btn-open-wishes')!.addEventListener('click', () => {
+  hideTooltip();
   renderWishesList();
   wishesModal.classList.remove('hidden');
 });
@@ -217,6 +237,7 @@ btnPulse.addEventListener('click', triggerPulse);
 // Studio Drawer
 const studioDrawer = document.getElementById('studio-drawer')!;
 document.getElementById('btn-studio')!.addEventListener('click', () => {
+  hideTooltip();
   studioDrawer.classList.toggle('hidden');
 });
 document.getElementById('btn-close-studio')!.addEventListener('click', () => {
@@ -289,6 +310,13 @@ function toggleHud(forceShow?: boolean): void {
 document.getElementById('btn-hide-hud')!.addEventListener('click', () => toggleHud(false));
 btnShowHud.addEventListener('click', () => toggleHud(true));
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    giftModal.classList.add('hidden');
+    wishesModal.classList.add('hidden');
+    studioDrawer.classList.add('hidden');
+    hideTooltip();
+    return;
+  }
   if (
     e.key.toLowerCase() === 'h' &&
     document.activeElement?.tagName !== 'INPUT' &&
@@ -303,10 +331,22 @@ const giftModal = document.getElementById('gift-modal')!;
 const giftForm = document.getElementById('gift-form') as HTMLFormElement;
 const inputSender = document.getElementById('input-sender') as HTMLInputElement;
 const inputMessage = document.getElementById('input-message') as HTMLTextAreaElement;
+const msgCharCountEl = document.getElementById('msg-char-count')!;
 const giftFormErrorEl = document.getElementById('gift-form-error')!;
 const submitGiftBtn = document.getElementById('btn-submit-gift') as HTMLButtonElement;
 const styleButtons = document.querySelectorAll<HTMLButtonElement>('.style-swatch');
 let selectedStyle: GiftStyleId = 'amatista';
+
+function updateCharCount(): void {
+  msgCharCountEl.textContent = `${inputMessage.value.length}/120`;
+}
+
+function resetGiftStyle(): void {
+  selectedStyle = 'amatista';
+  styleButtons.forEach((b) => b.classList.toggle('active', b.dataset.style === 'amatista'));
+}
+
+inputMessage.addEventListener('input', updateCharCount);
 
 styleButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -316,9 +356,13 @@ styleButtons.forEach((btn) => {
 });
 
 document.getElementById('btn-open-gift')!.addEventListener('click', () => {
+  hideTooltip();
   giftFormErrorEl.classList.add('hidden');
+  updateCharCount();
   giftModal.classList.remove('hidden');
-  inputSender.focus();
+  if (!quality.isMobile) {
+    inputSender.focus();
+  }
 });
 document.getElementById('btn-close-modal')!.addEventListener('click', () => {
   giftModal.classList.add('hidden');
@@ -342,6 +386,8 @@ giftForm.addEventListener('submit', (e) => {
   });
   receiveGift(saved, true, true);
   giftForm.reset();
+  resetGiftStyle();
+  updateCharCount();
   giftModal.classList.add('hidden');
   submitGiftBtn.disabled = false;
 });
@@ -388,6 +434,7 @@ function animate(): void {
 }
 
 document.addEventListener('visibilitychange', () => {
+  audio.setSuspended(document.hidden);
   if (document.hidden) {
     if (rafId !== null) {
       cancelAnimationFrame(rafId);

@@ -94,7 +94,9 @@ export class MagicAudio {
     if (!this.enabled) return;
     const chord = [587.33, 880.0, 1046.5, 1318.51];
     chord.forEach((f, idx) => {
-      window.setTimeout(() => this.playChime(f, 0.18, 2.6), idx * 75);
+      window.setTimeout(() => {
+        if (this.enabled) this.playChime(f, 0.18, 2.6);
+      }, idx * 75);
     });
   }
 
@@ -102,8 +104,19 @@ export class MagicAudio {
     if (!this.enabled) return;
     const arp = [659.25, 880.0, 1174.66];
     arp.forEach((f, idx) => {
-      window.setTimeout(() => this.playChime(f, 0.16, 1.8), idx * 90);
+      window.setTimeout(() => {
+        if (this.enabled) this.playChime(f, 0.16, 1.8);
+      }, idx * 90);
     });
+  }
+
+  public setSuspended(suspended: boolean): void {
+    if (!this.ctx || !this.enabled) return;
+    if (suspended && this.ctx.state === 'running') {
+      void this.ctx.suspend();
+    } else if (!suspended && this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
   }
 
   private playChime(freq: number, peak: number, duration: number): void {
@@ -130,6 +143,13 @@ export class MagicAudio {
     oscHarm.connect(harmGain);
     harmGain.connect(gain);
     gain.connect(this.masterGain);
+
+    osc.onended = () => {
+      osc.disconnect();
+      oscHarm.disconnect();
+      harmGain.disconnect();
+      gain.disconnect();
+    };
 
     osc.start(now);
     oscHarm.start(now);

@@ -565,10 +565,60 @@ body {
   color: var(--text-muted);
 }
 
+.icon-btn,
+.pill-btn,
+.cta-primary,
+.cta-secondary,
+.mood-chip,
+.style-swatch,
+.close-x,
+.link-btn,
+.restore-hud {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.icon-btn:active,
+.pill-btn:active,
+.cta-primary:active,
+.cta-secondary:active {
+  transform: scale(0.97);
+}
+
+.field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.char-count {
+  font-size: 0.72rem;
+  color: rgba(226, 206, 255, 0.52);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 720px), (pointer: coarse) {
   .hud {
     padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
       max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+
+  /* Prevent iOS Safari auto-zoom when focusing form inputs */
+  .field input,
+  .field textarea {
+    font-size: 16px;
+  }
+
+  .cta-row {
+    flex-wrap: nowrap;
+  }
+
+  .cta-primary,
+  .cta-secondary {
+    flex: 1 1 auto;
+    padding: 12px 14px;
+    font-size: 0.85rem;
+    white-space: nowrap;
   }
 
   .icon-btn,
@@ -599,5 +649,17 @@ body {
 
   .editorial-card {
     max-width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-btn,
+  .pill-btn,
+  .cta-primary,
+  .cta-secondary,
+  .mood-chip,
+  .style-swatch,
+  .link-btn {
+    transition: none;
   }
 }

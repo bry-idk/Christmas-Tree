@@ -20,6 +20,7 @@ export class SceneManager {
   private envRenderTarget: THREE.WebGLRenderTarget;
   private baseFogDensity: number = MOODS.amatista.fogDensity;
   private fogMultiplier = 1.0;
+  private lastFramingKey: 'portrait' | 'tablet' | 'desktop';
 
   constructor(canvas: HTMLCanvasElement, quality: QualityProfile) {
     this.renderer = new THREE.WebGLRenderer({
@@ -44,6 +45,7 @@ export class SceneManager {
 
     this.camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
     const framing = this.getCameraFraming(window.innerWidth, window.innerHeight);
+    this.lastFramingKey = framing.key;
     this.camera.position.set(framing.targetX, framing.camY, framing.distance);
 
     this.controls = new OrbitControls(this.camera, canvas);
@@ -118,6 +120,7 @@ export class SceneManager {
   }
 
   private getCameraFraming(width: number, height: number): {
+    key: 'portrait' | 'tablet' | 'desktop';
     targetX: number;
     targetY: number;
     camY: number;
@@ -127,6 +130,7 @@ export class SceneManager {
     if (aspect < 0.78) {
       // Portrait mobile: pull back gently and lift view slightly above bottom HUD card
       return {
+        key: 'portrait',
         targetX: 0.0,
         targetY: 1.98,
         camY: 3.92,
@@ -135,6 +139,7 @@ export class SceneManager {
     }
     if (width <= 900) {
       return {
+        key: 'tablet',
         targetX: 0.0,
         targetY: 2.18,
         camY: 3.55,
@@ -143,6 +148,7 @@ export class SceneManager {
     }
     // Frame tree subtly right-of-center on desktop so editorial typography on the left breathes cleanly
     return {
+      key: 'desktop',
       targetX: -0.62,
       targetY: 2.32,
       camY: 3.25,
@@ -183,6 +189,16 @@ export class SceneManager {
     addPanel(0x2bff8c, 1.5, 16.0, 16.0, [0, -7, 0], [0, 0, 0]);
 
     const rt = pmrem.fromScene(envScene, 0.045);
+    envScene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach((m) => m.dispose());
+        } else {
+          obj.material.dispose();
+        }
+      }
+    });
     pmrem.dispose();
     return rt;
   }
@@ -230,13 +246,16 @@ export class SceneManager {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
     const framing = this.getCameraFraming(width, height);
-    const dx = framing.targetX - this.controls.target.x;
-    const dy = framing.targetY - this.controls.target.y;
-    if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.05) {
+    if (framing.key !== this.lastFramingKey) {
+      this.lastFramingKey = framing.key;
+      const offset = this.camera.position.clone().sub(this.controls.target);
+      const spherical = new THREE.Spherical().setFromVector3(offset);
+      spherical.radius = framing.distance;
       this.controls.target.set(framing.targetX, framing.targetY, 0);
-      this.camera.position.x += dx;
-      this.camera.position.y = framing.camY;
-      this.camera.position.z = framing.distance;
+      offset.setFromSpherical(spherical);
+      this.camera.position.copy(this.controls.target).add(offset);
+      this.camera.position.y = Math.max(this.camera.position.y, framing.camY * 0.85);
+      this.controls.update();
     }
   }
 

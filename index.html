@@ -157,21 +157,24 @@
     </div>
 
     <!-- Add Gift Modal -->
-    <div id="gift-modal" class="modal-backdrop hidden">
+    <div id="gift-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="gift-modal-title">
       <div class="modal-card">
         <div class="drawer-header">
-          <h2>Dejar un regalo mágico</h2>
+          <h2 id="gift-modal-title">Dejar un regalo mágico</h2>
           <button id="btn-close-modal" class="close-x" aria-label="Cerrar">×</button>
         </div>
 
         <form id="gift-form" class="gift-form">
           <label class="field">
             <span>Tu nombre</span>
-            <input id="input-sender" type="text" maxlength="28" placeholder="Ej. Sofía" required />
+            <input id="input-sender" type="text" maxlength="28" autocomplete="off" placeholder="Ej. Sofía" required />
           </label>
 
           <label class="field">
-            <span>Tu deseo para el árbol</span>
+            <span class="field-head">
+              <span>Tu deseo para el árbol</span>
+              <span id="msg-char-count" class="char-count">0/120</span>
+            </span>
             <textarea id="input-message" rows="3" maxlength="120" placeholder="Que esta noche brille con magia..." required></textarea>
           </label>
 
@@ -192,10 +195,10 @@
     </div>
 
     <!-- Wishes Book Modal -->
-    <div id="wishes-modal" class="modal-backdrop hidden">
+    <div id="wishes-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="wishes-modal-title">
       <div class="modal-card modal-card-wide">
         <div class="drawer-header">
-          <h2>Libro de deseos</h2>
+          <h2 id="wishes-modal-title">Libro de deseos</h2>
           <button id="btn-close-wishes" class="close-x" aria-label="Cerrar">×</button>
         </div>
         <p id="wishes-status" class="wishes-status"></p>
