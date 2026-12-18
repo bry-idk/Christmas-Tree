@@ -35,6 +35,7 @@ export interface QualityProfile {
   burstCount: number;
   ribbonSteps: number;
   ribbonTubeSegs: number;
+  grassCount: number;
 }
 
 export function detectQualityProfile(): QualityProfile {
@@ -86,7 +87,8 @@ export function detectQualityProfile(): QualityProfile {
       stardustCount: 180,
       burstCount: 84,
       ribbonSteps: 68,
-      ribbonTubeSegs: 88
+      ribbonTubeSegs: 88,
+      grassCount: 1100
     };
   }
 
@@ -125,7 +127,8 @@ export function detectQualityProfile(): QualityProfile {
       stardustCount: 340,
       burstCount: 120,
       ribbonSteps: 100,
-      ribbonTubeSegs: 130
+      ribbonTubeSegs: 130,
+      grassCount: 2200
     };
   }
 
@@ -163,6 +166,7 @@ export function detectQualityProfile(): QualityProfile {
     stardustCount: 440,
     burstCount: 160,
     ribbonSteps: 120,
-    ribbonTubeSegs: 150
+    ribbonTubeSegs: 150,
+    grassCount: 3600
   };
 }

@@ -4,6 +4,7 @@ import { SceneManager } from './scene/SceneManager';
 import { MagicalTree } from './scene/MagicalTree';
 import { GiftData, GiftStyleId, PedestalAndGifts } from './scene/PedestalAndGifts';
 import { AtmosphereAndParticles } from './scene/AtmosphereAndParticles';
+import { GlowingGrass } from './scene/GlowingGrass';
 import { PostProcessingPipeline } from './scene/PostProcessing';
 import { detectQualityProfile } from './scene/Quality';
 import { MoodId } from './scene/Moods';
@@ -24,10 +25,12 @@ const tree = new MagicalTree(quality);
 const giftService = new GiftService();
 const pedestal = new PedestalAndGifts(quality, false);
 const atmosphere = new AtmosphereAndParticles(sceneMgr.renderer.getPixelRatio(), quality);
+const grass = new GlowingGrass(quality, sceneMgr.fog.color, sceneMgr.fog.density);
 const audio = new MagicAudio();
 
 sceneMgr.scene.add(pedestal.group);
 sceneMgr.scene.add(tree.group);
+sceneMgr.scene.add(grass.fxGroup);
 sceneMgr.scene.add(atmosphere.fxGroup);
 sceneMgr.scene.add(tree.fxGroup);
 sceneMgr.scene.add(pedestal.fxGroup);
@@ -36,7 +39,7 @@ const post = new PostProcessingPipeline(
   sceneMgr.renderer,
   sceneMgr.scene,
   sceneMgr.camera,
-  [atmosphere.fxGroup, tree.fxGroup, pedestal.fxGroup],
+  [grass.fxGroup, atmosphere.fxGroup, tree.fxGroup, pedestal.fxGroup],
   window.innerWidth,
   window.innerHeight,
   quality
@@ -165,6 +168,7 @@ function receiveGift(gift: StoredGift, animate: boolean, persist = false): void 
   if (animate && dropPos) {
     atmosphere.emitBurst(dropPos, quality.isMobile ? 42 : 68, 1.35);
     pedestal.triggerMagicPulse();
+    grass.triggerMagicPulse();
     audio.playGiftChime();
   }
   updateGiftCounter();
@@ -205,6 +209,7 @@ function triggerPulse(): void {
   tree.triggerMagicPulse();
   pedestal.triggerMagicPulse();
   atmosphere.triggerMagicPulse();
+  grass.triggerMagicPulse();
   audio.playPulseChord();
 }
 btnPulse.addEventListener('click', triggerPulse);
@@ -228,6 +233,7 @@ moodButtons.forEach((btn) => {
     tree.setMood(moodId);
     pedestal.setMood(moodId);
     atmosphere.setMood(moodId);
+    grass.setFog(sceneMgr.fog.color, sceneMgr.fog.density);
   });
 });
 
@@ -264,6 +270,7 @@ rngFog.addEventListener('input', () => {
   valFog.textContent = v.toFixed(2);
   sceneMgr.setFogMultiplier(v);
   atmosphere.setFogDensityScale(v);
+  grass.setFog(sceneMgr.fog.color, sceneMgr.fog.density);
 });
 
 chkParticles.addEventListener('change', () => atmosphere.setParticlesEnabled(chkParticles.checked));
@@ -374,6 +381,7 @@ function animate(): void {
     sceneMgr.requestShadowUpdate();
   }
   prevDropActive = dropMoving;
+  grass.update(elapsed, delta);
   atmosphere.update(elapsed, delta);
 
   post.render();
