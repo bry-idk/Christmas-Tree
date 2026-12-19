@@ -456,11 +456,12 @@ function renderPortraitFrame(width: number, height: number, captureNow: () => vo
   const prevTarget = sceneMgr.controls.target.clone();
 
   // Compute current horizontal orbit angle so the 9:16 photo matches the user's chosen angle
+  // Frame tree in the lower two-thirds so top-left editorial serif title breathes cleanly above the star
   const offset = prevPos.clone().sub(prevTarget);
   const azimuth = Math.atan2(offset.x, offset.z);
-  const targetY = 1.95;
-  const camDist = 13.0;
-  const camY = 3.95;
+  const targetY = 3.0;
+  const camDist = 14.8;
+  const camY = 4.65;
 
   sceneMgr.camera.aspect = width / height;
   sceneMgr.camera.updateProjectionMatrix();

@@ -50,22 +50,51 @@ function drawCover9x16(
 }
 
 function drawSignatureOverlay(ctx: CanvasRenderingContext2D, outW: number, outH: number): void {
-  const grad = ctx.createLinearGradient(0, outH * 0.78, 0, outH);
-  grad.addColorStop(0, 'rgba(6, 2, 14, 0)');
-  grad.addColorStop(1, 'rgba(6, 2, 14, 0.55)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, outH * 0.78, outW, outH * 0.22);
+  // Subtle top twilight gradient so editorial serif typography reads crisply over aurora/god-rays
+  const topGrad = ctx.createLinearGradient(0, 0, 0, outH * 0.36);
+  topGrad.addColorStop(0, 'rgba(7, 2, 18, 0.62)');
+  topGrad.addColorStop(0.55, 'rgba(7, 2, 18, 0.28)');
+  topGrad.addColorStop(1, 'rgba(7, 2, 18, 0)');
+  ctx.fillStyle = topGrad;
+  ctx.fillRect(0, 0, outW, outH * 0.36);
 
-  const fontSize = Math.round(outW * 0.056);
+  const marginX = Math.round(outW * 0.075);
+  const brandSize = Math.round(outW * 0.056);
+  const titleSize = Math.round(outW * 0.145);
+  const brandY = Math.round(outH * 0.072);
+  const titleStartY = Math.round(outH * 0.122);
+  const lineHeight = Math.round(titleSize * 0.94);
+
   ctx.save();
-  ctx.font = `600 ${fontSize}px Fraunces, Georgia, serif`;
-  ctx.fillStyle = 'rgba(251, 245, 255, 0.92)';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'bottom';
-  ctx.shadowColor = 'rgba(130, 62, 232, 0.55)';
-  ctx.shadowBlur = Math.round(outW * 0.02);
-  ctx.fillText('Arbol de Bry :)', outW / 2, outH - Math.round(outH * 0.048));
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.shadowColor = 'rgba(18, 5, 38, 0.72)';
+  ctx.shadowBlur = Math.round(outW * 0.018);
+  ctx.shadowOffsetY = Math.round(outW * 0.004);
+
+  // Small italic serif brand mark ("Abeto")
+  ctx.font = `italic 500 ${brandSize}px "Cormorant Garamond", Georgia, serif`;
+  ctx.fillStyle = 'rgba(244, 232, 255, 0.88)';
+  ctx.fillText('Abeto', marginX, brandY);
+
+  // Large 2-line italic serif editorial title
+  ctx.font = `italic 500 ${titleSize}px "Cormorant Garamond", Georgia, serif`;
+  ctx.fillStyle = 'rgba(252, 248, 255, 0.97)';
+  ctx.fillText('Arbol de', marginX, titleStartY);
+  ctx.fillText('Bry :)', marginX, titleStartY + lineHeight);
   ctx.restore();
+}
+
+async function ensureEditorialFontLoaded(): Promise<void> {
+  if (!('fonts' in document)) return;
+  try {
+    await Promise.all([
+      document.fonts.load('italic 500 64px "Cormorant Garamond"'),
+      document.fonts.load('italic 500 160px "Cormorant Garamond"')
+    ]);
+  } catch {
+    // Continue with fallback serif if font request fails offline
+  }
 }
 
 function pickVideoMimeType(): { mimeType: string; ext: string } | null {
@@ -94,12 +123,14 @@ export function canRecordVideo(): boolean {
   return typeof probe.captureStream === 'function' && pickVideoMimeType() !== null;
 }
 
-export function exportPhoto9x16(
+export async function exportPhoto9x16(
   sourceCanvas: HTMLCanvasElement,
   isMobile: boolean,
   biasX = 0.5,
   renderPortrait?: (width: number, height: number, captureNow: () => void) => void
 ): Promise<CaptureResult> {
+  await ensureEditorialFontLoaded();
+
   const outW = isMobile ? 720 : 1080;
   const outH = isMobile ? 1280 : 1920;
 
