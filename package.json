@@ -12,6 +12,7 @@
     "vgpu:verify": "node scripts/vgpu-verify.mjs"
   },
   "dependencies": {
+    "mp4-muxer": "^5.2.2",
     "three": "^0.187.0"
   },
   "devDependencies": {

@@ -5,6 +5,30 @@ export interface CaptureResult {
   mimeType: string;
 }
 
+export interface VideoRenderProgress {
+  frame: number;
+  totalFrames: number;
+  percent: number;
+  width: number;
+  height: number;
+}
+
+export interface RenderVideoOptions {
+  sourceCanvas: HTMLCanvasElement;
+  durationSeconds?: number;
+  fps?: number;
+  maxTextureSize?: number;
+  signal?: AbortSignal;
+  renderFrameAt: (
+    timeSeconds: number,
+    deltaSeconds: number,
+    width: number,
+    height: number,
+    copyNow: () => void
+  ) => void;
+  onProgress?: (progress: VideoRenderProgress) => void;
+}
+
 const TARGET_RATIO = 9 / 16;
 
 function triggerDownload(blob: Blob, filename: string): void {
@@ -21,7 +45,7 @@ function triggerDownload(blob: Blob, filename: string): void {
   }, 4000);
 }
 
-function drawCover9x16(
+export function drawCover9x16(
   ctx: CanvasRenderingContext2D,
   source: HTMLCanvasElement,
   outW: number,
@@ -49,103 +73,80 @@ function drawCover9x16(
   ctx.drawImage(source, sx, sy, sw, sh, 0, 0, outW, outH);
 }
 
-function drawSignatureOverlay(ctx: CanvasRenderingContext2D, outW: number, outH: number): void {
+export function drawSignatureOverlay(
+  ctx: CanvasRenderingContext2D,
+  outW: number,
+  outH: number
+): void {
   // Subtle top twilight gradient so editorial serif typography reads crisply over aurora/god-rays
-  const topGrad = ctx.createLinearGradient(0, 0, 0, outH * 0.36);
-  topGrad.addColorStop(0, 'rgba(7, 2, 18, 0.62)');
-  topGrad.addColorStop(0.55, 'rgba(7, 2, 18, 0.28)');
+  const topGrad = ctx.createLinearGradient(0, 0, 0, outH * 0.34);
+  topGrad.addColorStop(0, 'rgba(7, 2, 18, 0.68)');
+  topGrad.addColorStop(0.58, 'rgba(7, 2, 18, 0.30)');
   topGrad.addColorStop(1, 'rgba(7, 2, 18, 0)');
   ctx.fillStyle = topGrad;
-  ctx.fillRect(0, 0, outW, outH * 0.36);
+  ctx.fillRect(0, 0, outW, outH * 0.34);
 
-  const marginX = Math.round(outW * 0.075);
-  const brandSize = Math.round(outW * 0.056);
-  const titleSize = Math.round(outW * 0.145);
-  const brandY = Math.round(outH * 0.072);
-  const titleStartY = Math.round(outH * 0.122);
+  const marginX = Math.round(outW * 0.072);
+  const brandSize = Math.round(outW * 0.052);
+  const titleSize = Math.round(outW * 0.132);
+  const brandY = Math.round(outH * 0.056);
+  const titleStartY = Math.round(outH * 0.102);
   const lineHeight = Math.round(titleSize * 0.94);
 
   ctx.save();
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.shadowColor = 'rgba(18, 5, 38, 0.72)';
+  ctx.shadowColor = 'rgba(18, 5, 38, 0.78)';
   ctx.shadowBlur = Math.round(outW * 0.018);
   ctx.shadowOffsetY = Math.round(outW * 0.004);
 
   // Small italic serif brand mark ("Abeto")
   ctx.font = `italic 500 ${brandSize}px "Cormorant Garamond", Georgia, serif`;
-  ctx.fillStyle = 'rgba(244, 232, 255, 0.88)';
+  ctx.fillStyle = 'rgba(244, 232, 255, 0.90)';
   ctx.fillText('Abeto', marginX, brandY);
 
-  // Large 2-line italic serif editorial title
+  // Large 2-line italic serif editorial title placed well above the star topper
   ctx.font = `italic 500 ${titleSize}px "Cormorant Garamond", Georgia, serif`;
-  ctx.fillStyle = 'rgba(252, 248, 255, 0.97)';
+  ctx.fillStyle = 'rgba(252, 248, 255, 0.98)';
   ctx.fillText('Arbol de', marginX, titleStartY);
   ctx.fillText('Bry :)', marginX, titleStartY + lineHeight);
   ctx.restore();
 }
 
-async function ensureEditorialFontLoaded(): Promise<void> {
+export async function ensureEditorialFontLoaded(): Promise<void> {
   if (!('fonts' in document)) return;
   try {
     await Promise.all([
-      document.fonts.load('italic 500 64px "Cormorant Garamond"'),
-      document.fonts.load('italic 500 160px "Cormorant Garamond"')
+      document.fonts.load('italic 500 72px "Cormorant Garamond"'),
+      document.fonts.load('italic 500 180px "Cormorant Garamond"')
     ]);
   } catch {
     // Continue with fallback serif if font request fails offline
   }
 }
 
-function pickVideoMimeType(): { mimeType: string; ext: string } | null {
-  if (typeof MediaRecorder === 'undefined') return null;
-
-  const candidates = [
-    { mimeType: 'video/mp4;codecs=avc1.42E01E', ext: 'mp4' },
-    { mimeType: 'video/mp4', ext: 'mp4' },
-    { mimeType: 'video/webm;codecs=vp9', ext: 'webm' },
-    { mimeType: 'video/webm;codecs=vp8', ext: 'webm' },
-    { mimeType: 'video/webm', ext: 'webm' }
-  ];
-
-  for (const c of candidates) {
-    try {
-      if (MediaRecorder.isTypeSupported(c.mimeType)) return c;
-    } catch {
-      // Ignore unsupported codec query errors
-    }
-  }
-  return null;
-}
-
-export function canRecordVideo(): boolean {
-  const probe = document.createElement('canvas');
-  return typeof probe.captureStream === 'function' && pickVideoMimeType() !== null;
-}
-
 export async function exportPhoto9x16(
   sourceCanvas: HTMLCanvasElement,
   isMobile: boolean,
-  biasX = 0.5,
   renderPortrait?: (width: number, height: number, captureNow: () => void) => void
 ): Promise<CaptureResult> {
   await ensureEditorialFontLoaded();
 
-  const outW = isMobile ? 720 : 1080;
-  const outH = isMobile ? 1280 : 1920;
+  const outW = isMobile ? 1080 : 1440;
+  const outH = isMobile ? 1920 : 2560;
 
   const outCanvas = document.createElement('canvas');
   outCanvas.width = outW;
   outCanvas.height = outH;
   const ctx = outCanvas.getContext('2d');
   if (!ctx) {
-    return Promise.reject(new Error('No se pudo preparar el lienzo de exportación.'));
+    throw new Error('No se pudo preparar el lienzo de exportación.');
   }
 
   const copyFrame = () => {
     ctx.fillStyle = '#090314';
     ctx.fillRect(0, 0, outW, outH);
-    drawCover9x16(ctx, sourceCanvas, outW, outH, renderPortrait ? 0.5 : biasX);
+    drawCover9x16(ctx, sourceCanvas, outW, outH, 0.5);
     drawSignatureOverlay(ctx, outW, outH);
   };
 
@@ -173,118 +174,252 @@ export async function exportPhoto9x16(
   });
 }
 
-export class VideoRecorder9x16 {
-  private readonly outCanvas = document.createElement('canvas');
-  private readonly ctx: CanvasRenderingContext2D;
-  private recorder: MediaRecorder | null = null;
-  private stream: MediaStream | null = null;
-  private chunks: Blob[] = [];
-  private startedAt = 0;
-  private mimeInfo: { mimeType: string; ext: string } | null = null;
-  private active = false;
-  private biasX = 0.5;
-
-  public readonly width: number;
-  public readonly height: number;
-
-  constructor(isMobile: boolean) {
-    this.width = isMobile ? 720 : 1080;
-    this.height = isMobile ? 1280 : 1920;
-    this.outCanvas.width = this.width;
-    this.outCanvas.height = this.height;
-    const ctx = this.outCanvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('No se pudo crear el lienzo de grabación.');
+function pickFallbackMimeType(): { mimeType: string; ext: string } | null {
+  if (typeof MediaRecorder === 'undefined') return null;
+  const candidates = [
+    { mimeType: 'video/mp4;codecs=avc1.42E01E', ext: 'mp4' },
+    { mimeType: 'video/mp4', ext: 'mp4' },
+    { mimeType: 'video/webm;codecs=vp9', ext: 'webm' },
+    { mimeType: 'video/webm;codecs=vp8', ext: 'webm' },
+    { mimeType: 'video/webm', ext: 'webm' }
+  ];
+  for (const c of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(c.mimeType)) return c;
+    } catch {
+      // ignore
     }
-    this.ctx = ctx;
+  }
+  return null;
+}
+
+async function pickWebCodecsConfig(
+  maxTextureSize: number,
+  fps: number
+): Promise<{ width: number; height: number; config: VideoEncoderConfig } | null> {
+  if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
+    return null;
   }
 
-  public get isRecording(): boolean {
-    return this.active;
+  // Try true 2K 9:16 (1440x2560) first, gracefully falling back to 1080x1920 only if hardware caps codec level
+  const sizeOptions: Array<{ w: number; h: number; bitrate: number }> = [];
+  if (maxTextureSize >= 2560) {
+    sizeOptions.push({ w: 1440, h: 2560, bitrate: 14_000_000 });
+  }
+  if (maxTextureSize >= 1920) {
+    sizeOptions.push({ w: 1080, h: 1920, bitrate: 9_000_000 });
   }
 
-  public get elapsedSeconds(): number {
-    return this.active ? Math.max(0, (performance.now() - this.startedAt) / 1000) : 0;
-  }
+  const codecs = [
+    'avc1.640033', // High 5.1 (4K)
+    'avc1.4d0033', // Main 5.1
+    'avc1.640032', // High 5.0 (2K vertical)
+    'avc1.4d0032', // Main 5.0
+    'avc1.64002a', // High 4.2 (1080p)
+    'avc1.42002a'  // Baseline 4.2
+  ];
 
-  public start(sourceCanvas: HTMLCanvasElement, biasX = 0.5): void {
-    if (this.active) return;
-    if (typeof this.outCanvas.captureStream !== 'function') {
-      throw new Error('Tu navegador no permite grabar video desde el canvas.');
-    }
-    const mimeInfo = pickVideoMimeType();
-    if (!mimeInfo) {
-      throw new Error('Tu navegador no soporta formatos de grabación de video.');
-    }
-
-    this.mimeInfo = mimeInfo;
-    this.biasX = biasX;
-    this.chunks = [];
-
-    // Draw an initial frame immediately before starting capture stream
-    this.captureFrame(sourceCanvas);
-
-    this.stream = this.outCanvas.captureStream(30);
-    this.recorder = new MediaRecorder(this.stream, {
-      mimeType: mimeInfo.mimeType,
-      videoBitsPerSecond: this.width >= 1080 ? 5_500_000 : 3_200_000
-    });
-
-    this.recorder.ondataavailable = (ev) => {
-      if (ev.data && ev.data.size > 0) {
-        this.chunks.push(ev.data);
-      }
-    };
-
-    this.recorder.start(250);
-    this.startedAt = performance.now();
-    this.active = true;
-  }
-
-  public captureFrame(sourceCanvas: HTMLCanvasElement): void {
-    this.ctx.fillStyle = '#090314';
-    this.ctx.fillRect(0, 0, this.width, this.height);
-    drawCover9x16(this.ctx, sourceCanvas, this.width, this.height, this.biasX);
-    drawSignatureOverlay(this.ctx, this.width, this.height);
-  }
-
-  public stop(): Promise<CaptureResult | null> {
-    if (!this.active || !this.recorder) return Promise.resolve(null);
-    const recorder = this.recorder;
-    const mimeInfo = this.mimeInfo ?? { mimeType: 'video/webm', ext: 'webm' };
-    this.active = false;
-
-    return new Promise((resolve) => {
-      recorder.onstop = () => {
-        const blob = new Blob(this.chunks, { type: mimeInfo.mimeType });
-        this.chunks = [];
-        if (this.stream) {
-          this.stream.getTracks().forEach((t) => t.stop());
-          this.stream = null;
-        }
-        this.recorder = null;
-
-        if (blob.size === 0) {
-          resolve(null);
-          return;
-        }
-
-        const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-        const filename = `arbol-de-bry-9x16-${stamp}.${mimeInfo.ext}`;
-        triggerDownload(blob, filename);
-        resolve({
-          filename,
-          width: this.width,
-          height: this.height,
-          mimeType: mimeInfo.mimeType
-        });
+  for (const sz of sizeOptions) {
+    for (const codec of codecs) {
+      const cfg: VideoEncoderConfig = {
+        codec,
+        width: sz.w,
+        height: sz.h,
+        bitrate: sz.bitrate,
+        framerate: fps
       };
-
       try {
-        recorder.stop();
+        const res = await VideoEncoder.isConfigSupported(cfg);
+        if (res.supported) {
+          return { width: sz.w, height: sz.h, config: res.config ?? cfg };
+        }
       } catch {
-        resolve(null);
+        // try next codec/size
+      }
+    }
+  }
+  return null;
+}
+
+const nextTick = () => new Promise<void>((r) => window.setTimeout(r, 0));
+
+export async function renderVideo2K9x16(opts: RenderVideoOptions): Promise<CaptureResult> {
+  await ensureEditorialFontLoaded();
+
+  const durationSeconds = opts.durationSeconds ?? 8;
+  const fps = opts.fps ?? 30;
+  const totalFrames = Math.round(durationSeconds * fps);
+  const deltaSeconds = 1 / fps;
+  const maxTex = opts.maxTextureSize ?? 4096;
+
+  const wc = await pickWebCodecsConfig(maxTex, fps);
+  const outW = wc ? wc.width : maxTex >= 2560 ? 1440 : 1080;
+  const outH = wc ? wc.height : maxTex >= 2560 ? 2560 : 1920;
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = outW;
+  outCanvas.height = outH;
+  const outCtx = outCanvas.getContext('2d');
+  if (!outCtx) {
+    throw new Error('No se pudo preparar el lienzo de renderizado.');
+  }
+
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+
+  // Primary path: Offline exact-FPS H.264 MP4 via WebCodecs + mp4-muxer (lazy loaded!)
+  if (wc) {
+    const { Muxer, ArrayBufferTarget } = await import('mp4-muxer');
+    const target = new ArrayBufferTarget();
+    const muxer = new Muxer({
+      target,
+      video: {
+        codec: 'avc',
+        width: outW,
+        height: outH,
+        frameRate: fps
+      },
+      fastStart: 'in-memory',
+      firstTimestampBehavior: 'offset'
+    });
+
+    let encodeError: Error | null = null;
+    const encoder = new VideoEncoder({
+      output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+      error: (err) => {
+        encodeError = err instanceof Error ? err : new Error(String(err));
       }
     });
+
+    encoder.configure(wc.config);
+
+    try {
+      for (let i = 0; i < totalFrames; i++) {
+        if (opts.signal?.aborted) {
+          throw new DOMException('Render cancelado', 'AbortError');
+        }
+        if (encodeError) throw encodeError;
+
+        // Backpressure so mobile memory never spikes
+        while (encoder.encodeQueueSize > 4) {
+          await nextTick();
+          if (opts.signal?.aborted) {
+            throw new DOMException('Render cancelado', 'AbortError');
+          }
+          if (encodeError) throw encodeError;
+        }
+
+        const timeSeconds = i * deltaSeconds;
+        opts.renderFrameAt(timeSeconds, deltaSeconds, outW, outH, () => {
+          outCtx.fillStyle = '#090314';
+          outCtx.fillRect(0, 0, outW, outH);
+          drawCover9x16(outCtx, opts.sourceCanvas, outW, outH, 0.5);
+          drawSignatureOverlay(outCtx, outW, outH);
+        });
+
+        const timestampUs = Math.round((i * 1_000_000) / fps);
+        const frameDurationUs = Math.round(1_000_000 / fps);
+        const videoFrame = new VideoFrame(outCanvas, {
+          timestamp: timestampUs,
+          duration: frameDurationUs
+        });
+
+        try {
+          encoder.encode(videoFrame, { keyFrame: i % (fps * 2) === 0 });
+        } finally {
+          videoFrame.close();
+        }
+
+        opts.onProgress?.({
+          frame: i + 1,
+          totalFrames,
+          percent: Math.round(((i + 1) / totalFrames) * 100),
+          width: outW,
+          height: outH
+        });
+
+        // Yield to keep progress bar & Cancel button responsive
+        await nextTick();
+      }
+
+      await encoder.flush();
+      if (encodeError) throw encodeError;
+      muxer.finalize();
+
+      const blob = new Blob([target.buffer], { type: 'video/mp4' });
+      const filename = `arbol-de-bry-2k-${outW}x${outH}-${stamp}.mp4`;
+      triggerDownload(blob, filename);
+      return { filename, width: outW, height: outH, mimeType: 'video/mp4' };
+    } finally {
+      if (encoder.state !== 'closed') {
+        try {
+          encoder.close();
+        } catch {
+          // ignore
+        }
+      }
+    }
   }
+
+  // Fallback path for browsers without WebCodecs: MediaRecorder at 2K
+  const fallbackMime = pickFallbackMimeType();
+  if (!fallbackMime || typeof outCanvas.captureStream !== 'function') {
+    throw new Error('Tu navegador no soporta renderizado de video 2K.');
+  }
+
+  const stream = outCanvas.captureStream(0);
+  const track = stream.getVideoTracks()[0] as MediaStreamTrack & { requestFrame?: () => void };
+  const recorder = new MediaRecorder(stream, {
+    mimeType: fallbackMime.mimeType,
+    videoBitsPerSecond: 12_000_000
+  });
+  const chunks: Blob[] = [];
+  recorder.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+  };
+
+  recorder.start(250);
+  try {
+    for (let i = 0; i < totalFrames; i++) {
+      if (opts.signal?.aborted) {
+        throw new DOMException('Render cancelado', 'AbortError');
+      }
+      const timeSeconds = i * deltaSeconds;
+      opts.renderFrameAt(timeSeconds, deltaSeconds, outW, outH, () => {
+        outCtx.fillStyle = '#090314';
+        outCtx.fillRect(0, 0, outW, outH);
+        drawCover9x16(outCtx, opts.sourceCanvas, outW, outH, 0.5);
+        drawSignatureOverlay(outCtx, outW, outH);
+      });
+      if (typeof track.requestFrame === 'function') {
+        track.requestFrame();
+      }
+      opts.onProgress?.({
+        frame: i + 1,
+        totalFrames,
+        percent: Math.round(((i + 1) / totalFrames) * 100),
+        width: outW,
+        height: outH
+      });
+      await new Promise<void>((r) => window.setTimeout(r, Math.round(1000 / fps)));
+    }
+  } catch (err) {
+    stream.getTracks().forEach((t) => t.stop());
+    if (recorder.state !== 'inactive') recorder.stop();
+    throw err;
+  }
+
+  return new Promise<CaptureResult>((resolve, reject) => {
+    recorder.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(chunks, { type: fallbackMime.mimeType });
+      if (blob.size === 0) {
+        reject(new Error('No se pudo generar el video.'));
+        return;
+      }
+      const filename = `arbol-de-bry-2k-${outW}x${outH}-${stamp}.${fallbackMime.ext}`;
+      triggerDownload(blob, filename);
+      resolve({ filename, width: outW, height: outH, mimeType: fallbackMime.mimeType });
+    };
+    recorder.stop();
+  });
 }

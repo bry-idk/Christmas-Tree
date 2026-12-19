@@ -197,6 +197,56 @@ export class PostProcessingPipeline {
     this.bloomPass.strength = strength;
   }
 
+  public snapshotState(): {
+    gtaoEnabled: boolean;
+    gtaoDebugAO: boolean;
+    gtaoIntensity: number;
+    bloomEnabled: boolean;
+    bloomStrength: number;
+    atmosphereEnabled: boolean;
+    chromatic: number;
+  } {
+    return {
+      gtaoEnabled: this.gtaoEnabled,
+      gtaoDebugAO: this.gtaoDebugAO,
+      gtaoIntensity: this.gtaoPass.blendIntensity,
+      bloomEnabled: this.bloomPass.enabled,
+      bloomStrength: this.bloomPass.strength,
+      atmosphereEnabled: this.atmospherePass.enabled,
+      chromatic: this.atmospherePass.uniforms.uChromatic.value as number
+    };
+  }
+
+  public applyMaxRenderQuality(): void {
+    this.gtaoDebugAO = false;
+    this.gtaoPass.output = GTAOPass.OUTPUT.Default;
+    this.gtaoPass.enabled = true;
+    this.gtaoPass.blendIntensity = Math.max(0.85, this.gtaoPass.blendIntensity);
+    this.bloomPass.enabled = true;
+    this.atmospherePass.enabled = true;
+    this.atmospherePass.uniforms.uChromatic.value = 0.00075;
+  }
+
+  public restoreState(state: {
+    gtaoEnabled: boolean;
+    gtaoDebugAO: boolean;
+    gtaoIntensity: number;
+    bloomEnabled: boolean;
+    bloomStrength: number;
+    atmosphereEnabled: boolean;
+    chromatic: number;
+  }): void {
+    this.gtaoEnabled = state.gtaoEnabled;
+    this.gtaoDebugAO = state.gtaoDebugAO;
+    this.gtaoPass.enabled = state.gtaoEnabled || state.gtaoDebugAO;
+    this.gtaoPass.blendIntensity = state.gtaoIntensity;
+    this.bloomPass.enabled = state.bloomEnabled;
+    this.bloomPass.strength = state.bloomStrength;
+    this.atmospherePass.enabled = state.atmosphereEnabled;
+    this.atmospherePass.uniforms.uChromatic.value = state.chromatic;
+    this.syncGtaoOutputMode();
+  }
+
   private applyScaledPassSizes(width: number, height: number, pixelRatio: number): void {
     const bufW = Math.max(1, Math.floor(width * pixelRatio));
     const bufH = Math.max(1, Math.floor(height * pixelRatio));

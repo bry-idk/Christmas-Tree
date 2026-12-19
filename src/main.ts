@@ -11,7 +11,7 @@ import { MoodId } from './scene/Moods';
 import { MagicAudio } from './audio/MagicAudio';
 import { GiftService, StoredGift } from './services/GiftService';
 import { AdaptiveFramePacer, probeGpuDiagnostics } from './services/GpuDiagnostics';
-import { canRecordVideo, exportPhoto9x16, VideoRecorder9x16 } from './services/MediaCapture';
+import { exportPhoto9x16, renderVideo2K9x16 } from './services/MediaCapture';
 
 const STYLE_LABELS: Record<GiftStyleId, string> = {
   amatista: 'Amatista & Oro',
@@ -420,15 +420,22 @@ window.addEventListener('resize', () => {
   }
 });
 
-// 9:16 Photo Capture & Video Recording
+// 9:16 Photo Export & Offline 2K Max-Quality Video Renderer
+const PORTRAIT_TARGET_Y = 3.1;
+const PORTRAIT_CAM_DIST = 15.0;
+const PORTRAIT_CAM_Y = 4.65;
+
 const btnSavePhoto = document.getElementById('btn-save-photo') as HTMLButtonElement;
 const btnRecordVideo = document.getElementById('btn-record-video') as HTMLButtonElement;
-const btnStopRecording = document.getElementById('btn-stop-recording') as HTMLButtonElement;
-const recTimerEl = document.getElementById('rec-timer')!;
+const renderOverlayEl = document.getElementById('render-overlay')!;
+const renderPctEl = document.getElementById('render-pct')!;
+const renderBarFillEl = document.getElementById('render-bar-fill')!;
+const renderMetaEl = document.getElementById('render-meta')!;
+const btnCancelRender = document.getElementById('btn-cancel-render') as HTMLButtonElement;
 const captureToastEl = document.getElementById('capture-toast')!;
 let toastTimer: number | null = null;
-let recTimerInterval: number | null = null;
-let videoRecorder: VideoRecorder9x16 | null = null;
+let renderAbortCtrl: AbortController | null = null;
+let isRenderingVideo = false;
 
 function showCaptureToast(message: string): void {
   captureToastEl.textContent = message;
@@ -437,14 +444,7 @@ function showCaptureToast(message: string): void {
   toastTimer = window.setTimeout(() => {
     captureToastEl.classList.add('hidden');
     toastTimer = null;
-  }, 3000);
-}
-
-function formatRecTime(seconds: number): string {
-  const s = Math.floor(seconds);
-  const mins = Math.floor(s / 60);
-  const secs = s % 60;
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
+  }, 3400);
 }
 
 function renderPortraitFrame(width: number, height: number, captureNow: () => void): void {
@@ -455,23 +455,18 @@ function renderPortraitFrame(width: number, height: number, captureNow: () => vo
   const prevPos = sceneMgr.camera.position.clone();
   const prevTarget = sceneMgr.controls.target.clone();
 
-  // Compute current horizontal orbit angle so the 9:16 photo matches the user's chosen angle
-  // Frame tree in the lower two-thirds so top-left editorial serif title breathes cleanly above the star
   const offset = prevPos.clone().sub(prevTarget);
   const azimuth = Math.atan2(offset.x, offset.z);
-  const targetY = 3.0;
-  const camDist = 14.8;
-  const camY = 4.65;
 
   sceneMgr.camera.aspect = width / height;
   sceneMgr.camera.updateProjectionMatrix();
-  sceneMgr.controls.target.set(0, targetY, 0);
+  sceneMgr.controls.target.set(0, PORTRAIT_TARGET_Y, 0);
   sceneMgr.camera.position.set(
-    Math.sin(azimuth) * camDist,
-    camY,
-    Math.cos(azimuth) * camDist
+    Math.sin(azimuth) * PORTRAIT_CAM_DIST,
+    PORTRAIT_CAM_Y,
+    Math.cos(azimuth) * PORTRAIT_CAM_DIST
   );
-  sceneMgr.camera.lookAt(0, targetY, 0);
+  sceneMgr.camera.lookAt(0, PORTRAIT_TARGET_Y, 0);
 
   sceneMgr.renderer.setPixelRatio(1);
   sceneMgr.renderer.setSize(width, height, false);
@@ -479,7 +474,6 @@ function renderPortraitFrame(width: number, height: number, captureNow: () => vo
   post.resize(width, height, 1);
   post.render();
 
-  // Copy the rendered 9:16 portrait frame before restoring the live viewport
   captureNow();
 
   // Restore exact live viewport immediately
@@ -497,9 +491,10 @@ function renderPortraitFrame(width: number, height: number, captureNow: () => vo
 
 btnSavePhoto.addEventListener('click', () => {
   hideTooltip();
+  if (isRenderingVideo) return;
   btnSavePhoto.disabled = true;
-  void exportPhoto9x16(canvas, quality.isMobile, 0.5, renderPortraitFrame)
-    .then(() => showCaptureToast('Foto 9:16 guardada'))
+  void exportPhoto9x16(canvas, quality.isMobile, renderPortraitFrame)
+    .then((res) => showCaptureToast(`Foto 9:16 guardada (${res.width}×${res.height})`))
     .catch((err) => {
       const msg = err instanceof Error ? err.message : 'No se pudo guardar la foto.';
       showCaptureToast(msg);
@@ -509,58 +504,158 @@ btnSavePhoto.addEventListener('click', () => {
     });
 });
 
-if (!canRecordVideo()) {
-  btnRecordVideo.disabled = true;
-  btnRecordVideo.title = 'Tu navegador no soporta grabación de video desde el canvas.';
-}
-
-async function stopActiveRecording(): Promise<void> {
-  if (!videoRecorder || !videoRecorder.isRecording) return;
-  if (recTimerInterval !== null) {
-    window.clearInterval(recTimerInterval);
-    recTimerInterval = null;
-  }
-  btnStopRecording.classList.add('hidden');
-  btnRecordVideo.disabled = !canRecordVideo();
-  const res = await videoRecorder.stop();
-  videoRecorder = null;
-  if (res) {
-    showCaptureToast(`Video 9:16 guardado (${res.filename.endsWith('.mp4') ? 'MP4' : 'WebM'})`);
-  } else {
-    showCaptureToast('No se pudo guardar el video.');
-  }
-}
-
-btnRecordVideo.addEventListener('click', () => {
-  hideTooltip();
-  if (videoRecorder?.isRecording) {
-    void stopActiveRecording();
-    return;
-  }
-  try {
-    videoRecorder = new VideoRecorder9x16(quality.isMobile);
-    const desktopBiasX = window.innerWidth > 900 ? 0.62 : 0.5;
-    videoRecorder.start(canvas, desktopBiasX);
-    studioDrawer.classList.add('hidden');
-    recTimerEl.textContent = '0:00';
-    btnStopRecording.classList.remove('hidden');
-    btnRecordVideo.disabled = true;
-    showCaptureToast('Grabando en 9:16…');
-
-    recTimerInterval = window.setInterval(() => {
-      if (videoRecorder?.isRecording) {
-        recTimerEl.textContent = formatRecTime(videoRecorder.elapsedSeconds);
-      }
-    }, 250);
-  } catch (err) {
-    videoRecorder = null;
-    const msg = err instanceof Error ? err.message : 'No se pudo iniciar la grabación.';
-    showCaptureToast(msg);
-  }
+btnCancelRender.addEventListener('click', () => {
+  renderAbortCtrl?.abort();
 });
 
-btnStopRecording.addEventListener('click', () => {
-  void stopActiveRecording();
+btnRecordVideo.addEventListener('click', async () => {
+  hideTooltip();
+  if (isRenderingVideo) return;
+
+  isRenderingVideo = true;
+  renderAbortCtrl = new AbortController();
+  studioDrawer.classList.add('hidden');
+  btnSavePhoto.disabled = true;
+  btnRecordVideo.disabled = true;
+  renderPctEl.textContent = '0%';
+  renderBarFillEl.style.width = '0%';
+  renderMetaEl.textContent = 'Calidad máxima · GTAO + Bloom + Niebla';
+  renderOverlayEl.classList.remove('hidden');
+
+  // Pause live animation loop during offline max-quality render
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+
+  // Snapshot all live settings so we can restore them pixel-accurately afterwards
+  const prevW = window.innerWidth;
+  const prevH = window.innerHeight;
+  const prevPr = sceneMgr.renderer.getPixelRatio();
+  const prevAspect = sceneMgr.camera.aspect;
+  const prevPos = sceneMgr.camera.position.clone();
+  const prevTarget = sceneMgr.controls.target.clone();
+  const prevPostState = post.snapshotState();
+  const prevFogVal = parseFloat(rngFog.value);
+  const prevParticlesOn = chkParticles.checked;
+  const startAzimuth = Math.atan2(prevPos.x - prevTarget.x, prevPos.z - prevTarget.z);
+
+  // Engage maximum graphics quality for the 2K render
+  post.applyMaxRenderQuality();
+  sceneMgr.setFogMultiplier(1.8);
+  atmosphere.setFogDensityScale(1.8);
+  grass.setFog(sceneMgr.fog.color, sceneMgr.fog.density);
+  atmosphere.setParticlesEnabled(true);
+  sceneMgr.requestShadowUpdate();
+
+  let pulseTriggered = false;
+  let lastConfiguredW = 0;
+  let lastConfiguredH = 0;
+
+  try {
+    const result = await renderVideo2K9x16({
+      sourceCanvas: canvas,
+      durationSeconds: 8,
+      fps: 30,
+      maxTextureSize: sceneMgr.renderer.capabilities.maxTextureSize,
+      signal: renderAbortCtrl.signal,
+      renderFrameAt: (timeSeconds, deltaSeconds, width, height, copyNow) => {
+        if (width !== lastConfiguredW || height !== lastConfiguredH) {
+          lastConfiguredW = width;
+          lastConfiguredH = height;
+          sceneMgr.camera.aspect = width / height;
+          sceneMgr.camera.updateProjectionMatrix();
+          sceneMgr.renderer.setPixelRatio(1);
+          sceneMgr.renderer.setSize(width, height, false);
+          atmosphere.setPixelRatio(1);
+          post.resize(width, height, 1);
+          sceneMgr.requestShadowUpdate();
+        }
+
+        // Gentle cinematic showcase orbit starting from user's angle + magic pulse at 1.5s
+        const progress = timeSeconds / 8;
+        const azimuth = startAzimuth + progress * Math.PI * 0.78;
+        const camY = PORTRAIT_CAM_Y + Math.sin(progress * Math.PI) * 0.25;
+        sceneMgr.controls.target.set(0, PORTRAIT_TARGET_Y, 0);
+        sceneMgr.camera.position.set(
+          Math.sin(azimuth) * PORTRAIT_CAM_DIST,
+          camY,
+          Math.cos(azimuth) * PORTRAIT_CAM_DIST
+        );
+        sceneMgr.camera.lookAt(0, PORTRAIT_TARGET_Y, 0);
+
+        if (!pulseTriggered && timeSeconds >= 1.5) {
+          pulseTriggered = true;
+          tree.triggerMagicPulse();
+          pedestal.triggerMagicPulse();
+          atmosphere.triggerMagicPulse();
+          grass.triggerMagicPulse();
+        }
+
+        // Update animated elements deterministically at exact 30fps steps
+        sceneMgr.starPointLight.intensity = 3.6 + Math.sin(timeSeconds * 2.6) * 0.42 + Math.sin(timeSeconds * 5.7) * 0.18;
+        for (let i = 0; i < sceneMgr.canopyLights.length; i++) {
+          const light = sceneMgr.canopyLights[i];
+          const ang = timeSeconds * (0.28 + i * 0.08) + (i * Math.PI * 2) / sceneMgr.canopyLights.length;
+          const y = 1.45 + i * 0.95 + Math.sin(timeSeconds * 0.9 + i) * 0.22;
+          const radius = 2.15 - i * 0.3;
+          light.position.set(Math.cos(ang) * radius, y, Math.sin(ang) * radius);
+          light.intensity = 1.35 + Math.sin(timeSeconds * 1.7 + i * 2.1) * 0.3;
+        }
+        tree.update(timeSeconds, deltaSeconds);
+        const dropMoving = pedestal.update(timeSeconds, deltaSeconds);
+        if (dropMoving) sceneMgr.requestShadowUpdate();
+        grass.update(timeSeconds, deltaSeconds);
+        atmosphere.update(timeSeconds, deltaSeconds);
+
+        post.render();
+        copyNow();
+      },
+      onProgress: (p) => {
+        renderPctEl.textContent = `${p.percent}%`;
+        renderBarFillEl.style.width = `${p.percent}%`;
+        renderMetaEl.textContent = `${p.width}×${p.height} · Frame ${p.frame}/${p.totalFrames} · Calidad máxima`;
+      }
+    });
+
+    showCaptureToast(`Video 2K listo (${result.width}×${result.height})`);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      showCaptureToast('Render cancelado');
+    } else {
+      const msg = err instanceof Error ? err.message : 'No se pudo renderizar el video 2K.';
+      showCaptureToast(msg);
+    }
+  } finally {
+    // Restore exact live quality, camera, controls, and viewport
+    post.restoreState(prevPostState);
+    sceneMgr.setFogMultiplier(prevFogVal);
+    atmosphere.setFogDensityScale(prevFogVal);
+    grass.setFog(sceneMgr.fog.color, sceneMgr.fog.density);
+    atmosphere.setParticlesEnabled(prevParticlesOn);
+
+    sceneMgr.camera.aspect = prevAspect;
+    sceneMgr.camera.updateProjectionMatrix();
+    sceneMgr.camera.position.copy(prevPos);
+    sceneMgr.controls.target.copy(prevTarget);
+    sceneMgr.camera.lookAt(prevTarget);
+    sceneMgr.renderer.setPixelRatio(prevPr);
+    sceneMgr.renderer.setSize(prevW, prevH, false);
+    atmosphere.setPixelRatio(prevPr);
+    post.resize(prevW, prevH, prevPr);
+    sceneMgr.requestShadowUpdate();
+
+    renderOverlayEl.classList.add('hidden');
+    btnSavePhoto.disabled = false;
+    btnRecordVideo.disabled = false;
+    renderAbortCtrl = null;
+    isRenderingVideo = false;
+
+    if (!document.hidden && rafId === null) {
+      clock.getDelta();
+      animate();
+    }
+  }
 });
 
 // Render loop (pauses cleanly when tab is hidden)
@@ -591,23 +686,16 @@ function animate(): void {
   atmosphere.update(elapsed, delta);
 
   post.render();
-
-  if (videoRecorder?.isRecording) {
-    videoRecorder.captureFrame(canvas);
-  }
 }
 
 document.addEventListener('visibilitychange', () => {
   audio.setSuspended(document.hidden);
   if (document.hidden) {
-    if (videoRecorder?.isRecording) {
-      void stopActiveRecording();
-    }
     if (rafId !== null) {
       cancelAnimationFrame(rafId);
       rafId = null;
     }
-  } else if (rafId === null) {
+  } else if (!isRenderingVideo && rafId === null) {
     clock.getDelta();
     animate();
   }
