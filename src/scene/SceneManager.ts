@@ -21,8 +21,10 @@ export class SceneManager {
   private baseFogDensity: number = MOODS.amatista.fogDensity;
   private fogMultiplier = 1.8;
   private lastFramingKey: 'portrait' | 'tablet' | 'desktop';
+  private readonly quality: QualityProfile;
 
   constructor(canvas: HTMLCanvasElement, quality: QualityProfile) {
+    this.quality = quality;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: !quality.isMobile && quality.useMSAA === 0,
@@ -222,6 +224,31 @@ export class SceneManager {
 
   public requestShadowUpdate(): void {
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /**
+   * Render-only ultra shadow & studio exposure boost (restored immediately on exit).
+   */
+  public setCinemaRenderLighting(enabled: boolean): void {
+    const maxTex = this.renderer.capabilities.maxTextureSize || 2048;
+    const targetShadowSize = enabled ? Math.min(4096, maxTex) : this.quality.shadowMapSize;
+
+    if (this.keyLight.shadow.mapSize.x !== targetShadowSize) {
+      this.keyLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
+      if (this.keyLight.shadow.map) {
+        this.keyLight.shadow.map.dispose();
+        this.keyLight.shadow.map = null;
+      }
+    }
+
+    this.renderer.shadowMap.type =
+      enabled || this.quality.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.keyLight.shadow.radius = enabled ? 3.5 : this.quality.softShadows ? 2.6 : 1.8;
+    this.renderer.toneMappingExposure = enabled ? 1.12 : 1.06;
+    this.scene.environmentIntensity = enabled ? 0.74 : 0.62;
+    this.keyLight.intensity = enabled ? 2.45 : 2.25;
+    this.rimLight.intensity = enabled ? 2.55 : 2.2;
+    this.requestShadowUpdate();
   }
 
   public update(elapsed: number): void {

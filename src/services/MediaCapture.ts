@@ -87,10 +87,10 @@ export function drawSignatureOverlay(
   ctx.fillRect(0, 0, outW, outH * 0.34);
 
   const marginX = Math.round(outW * 0.072);
-  const brandSize = Math.round(outW * 0.052);
-  const titleSize = Math.round(outW * 0.132);
-  const brandY = Math.round(outH * 0.056);
-  const titleStartY = Math.round(outH * 0.102);
+  const brandSize = Math.round(outW * 0.048);
+  const titleSize = Math.round(outW * 0.122);
+  const brandY = Math.round(outH * 0.044);
+  const titleStartY = Math.round(outH * 0.084);
   const lineHeight = Math.round(titleSize * 0.94);
 
   ctx.save();
@@ -204,10 +204,10 @@ async function pickWebCodecsConfig(
   // Try true 2K 9:16 (1440x2560) first, gracefully falling back to 1080x1920 only if hardware caps codec level
   const sizeOptions: Array<{ w: number; h: number; bitrate: number }> = [];
   if (maxTextureSize >= 2560) {
-    sizeOptions.push({ w: 1440, h: 2560, bitrate: 14_000_000 });
+    sizeOptions.push({ w: 1440, h: 2560, bitrate: 16_000_000 });
   }
   if (maxTextureSize >= 1920) {
-    sizeOptions.push({ w: 1080, h: 1920, bitrate: 9_000_000 });
+    sizeOptions.push({ w: 1080, h: 1920, bitrate: 10_000_000 });
   }
 
   const codecs = [
@@ -246,7 +246,7 @@ const nextTick = () => new Promise<void>((r) => window.setTimeout(r, 0));
 export async function renderVideo2K9x16(opts: RenderVideoOptions): Promise<CaptureResult> {
   await ensureEditorialFontLoaded();
 
-  const durationSeconds = opts.durationSeconds ?? 8;
+  const durationSeconds = opts.durationSeconds ?? 15;
   const fps = opts.fps ?? 30;
   const totalFrames = Math.round(durationSeconds * fps);
   const deltaSeconds = 1 / fps;

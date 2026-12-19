@@ -41,6 +41,7 @@ export class MagicalTree {
     uTime: { value: number };
     uPulseProgress: { value: number };
     uPulseStrength: { value: number };
+    uRenderDetail: { value: number };
     uBaseDeep: { value: THREE.Color };
     uBaseMid: { value: THREE.Color };
     uRimColor: { value: THREE.Color };
@@ -75,6 +76,8 @@ export class MagicalTree {
   private readonly hookOffsetMat = new THREE.Matrix4().makeTranslation(0, -0.01, 0);
   private readonly capOffsetMat = new THREE.Matrix4().makeTranslation(0, -0.032, 0);
   private readonly barkMaterial: THREE.MeshStandardMaterial;
+  private foliageMaterial!: THREE.MeshPhysicalMaterial;
+  private readonly ornamentBodyMeshes: THREE.Mesh[] = [];
   private readonly quality: QualityProfile;
 
   private pulseActive = false;
@@ -86,6 +89,7 @@ export class MagicalTree {
       uTime: { value: 0 },
       uPulseProgress: { value: -0.3 },
       uPulseStrength: { value: 0 },
+      uRenderDetail: { value: 0 },
       uBaseDeep: { value: MOODS.amatista.treeDeep.clone() },
       uBaseMid: { value: MOODS.amatista.treeMid.clone() },
       uRimColor: { value: MOODS.amatista.treeRim.clone() },
@@ -118,6 +122,33 @@ export class MagicalTree {
   public triggerMagicPulse(): void {
     this.pulseActive = true;
     this.pulseProgress = -0.15;
+  }
+
+  /**
+   * Render-only cinema enhancement: enables full iridescence, velvety sheen,
+   * ultra-fine 3rd prismatic diamond sparkle layer, and ornament shadows strictly during 2K video render.
+   */
+  public setRenderCinemaMode(enabled: boolean): void {
+    this.foliageUniforms.uRenderDetail.value = enabled ? 1.0 : 0.0;
+    if (this.foliageMaterial) {
+      if (enabled) {
+        this.foliageMaterial.iridescence = 0.92;
+        this.foliageMaterial.sheen = 0.82;
+        this.foliageMaterial.clearcoat = 0.80;
+        this.foliageMaterial.clearcoatRoughness = 0.16;
+      } else {
+        this.foliageMaterial.iridescence = this.quality.enableTreeIridescence ? 0.72 : 0.0;
+        this.foliageMaterial.sheen = this.quality.enableTreeSheen ? 0.62 : 0.0;
+        this.foliageMaterial.clearcoat = 0.62;
+        this.foliageMaterial.clearcoatRoughness = 0.22;
+      }
+      this.foliageMaterial.needsUpdate = true;
+    }
+    const castOrnaments = enabled ? true : this.quality.enableOrnamentShadows;
+    for (const m of this.ornamentBodyMeshes) {
+      m.castShadow = castOrnaments;
+      m.receiveShadow = castOrnaments;
+    }
   }
 
   public setMood(moodId: MoodId): void {
@@ -253,6 +284,7 @@ export class MagicalTree {
       shader.uniforms.uTime = this.foliageUniforms.uTime;
       shader.uniforms.uPulseProgress = this.foliageUniforms.uPulseProgress;
       shader.uniforms.uPulseStrength = this.foliageUniforms.uPulseStrength;
+      shader.uniforms.uRenderDetail = this.foliageUniforms.uRenderDetail;
       shader.uniforms.uBaseDeep = this.foliageUniforms.uBaseDeep;
       shader.uniforms.uBaseMid = this.foliageUniforms.uBaseMid;
       shader.uniforms.uRimColor = this.foliageUniforms.uRimColor;
@@ -285,6 +317,7 @@ export class MagicalTree {
           uniform float uTime;
           uniform float uPulseProgress;
           uniform float uPulseStrength;
+          uniform float uRenderDetail;
           uniform vec3 uBaseDeep;
           uniform vec3 uBaseMid;
           uniform vec3 uRimColor;
@@ -357,6 +390,22 @@ export class MagicalTree {
           vec3 sparkleColor1 = mix(vec3(1.0, 0.94, 1.0), vec3(0.88, 0.78, 1.0), fract(rnd1 * 5.7));
           vec3 sparkleColor2 = mix(vec3(1.0, 0.95, 1.0), vec3(1.0, 0.90, 0.68), fract(rnd2 * 7.3));
 
+          // Render-only 3rd ultra-fine prismatic diamond dust layer + richer Fresnel glow
+          vec3 cinemaExtra = vec3(0.0);
+          if (uRenderDetail > 0.5) {
+            vec3 microGrid = vWorldPos * 58.0 + vec3(11.3, 6.1, 3.7);
+            vec3 microCell = floor(microGrid);
+            float rnd3 = hash31(microCell);
+            if (rnd3 > 0.87) {
+              vec3 microLocal = fract(microGrid) - 0.5;
+              float pin3 = smoothstep(0.30, 0.02, length(microLocal));
+              float tw3 = 0.25 + 0.75 * (sin(uTime * (3.1 + rnd3 * 4.5) + rnd3 * 55.0) * 0.5 + 0.5);
+              vec3 prismCol = 0.72 + 0.28 * cos(6.28318 * (fract(rnd3 * 9.3 + uTime * 0.12) + vec3(0.0, 0.33, 0.67)));
+              cinemaExtra += prismCol * pin3 * tw3 * 1.85;
+            }
+            cinemaExtra += uGlowColor * pow(1.0 - ndotv, 4.2) * 0.36;
+          }
+
           // Idle subtle ascending aurora shimmer + interactive Magic Pulse wave
           float idleWave = exp(-pow(fract(vTierData.y - uTime * 0.11) - 0.5, 2.0) * 32.0) * 0.18;
           float pulseWave = exp(-pow(vTierData.y - uPulseProgress, 2.0) * 36.0) * uPulseStrength * 1.45;
@@ -364,6 +413,7 @@ export class MagicalTree {
           totalEmissiveRadiance += sssGlow
             + sparkleColor1 * fineSparkle * 1.65
             + sparkleColor2 * starSparkle * 2.25
+            + cinemaExtra
             + uGlowColor * (idleWave + pulseWave);
           `
         );
@@ -374,6 +424,7 @@ export class MagicalTree {
 
   private buildTiers(): void {
     const foliageMat = this.createFoliageMaterial();
+    this.foliageMaterial = foliageMat;
 
     TIER_SPECS.forEach((tier, tierIdx) => {
       const radialSegs = this.quality.tierRadialSegs;
@@ -947,6 +998,7 @@ export class MagicalTree {
       body.receiveShadow = this.quality.enableOrnamentShadows;
       body.matrixAutoUpdate = false;
       body.updateMatrix();
+      this.ornamentBodyMeshes.push(body);
       pivot.add(body);
 
       this.group.add(anchor);

@@ -71,6 +71,7 @@ export class PostProcessingPipeline {
   private readonly quality: QualityProfile;
   private gtaoEnabled: boolean;
   private gtaoDebugAO = false;
+  private renderFullRes = false;
 
   constructor(
     renderer: THREE.WebGLRenderer,
@@ -197,6 +198,19 @@ export class PostProcessingPipeline {
     this.bloomPass.strength = strength;
   }
 
+  public addTemporaryFxGroup(group: THREE.Object3D): void {
+    this.fxGroups.push(group);
+    this.prevFxVis.push(group.visible);
+  }
+
+  public removeTemporaryFxGroup(group: THREE.Object3D): void {
+    const idx = this.fxGroups.indexOf(group);
+    if (idx !== -1) {
+      this.fxGroups.splice(idx, 1);
+      this.prevFxVis.splice(idx, 1);
+    }
+  }
+
   public snapshotState(): {
     gtaoEnabled: boolean;
     gtaoDebugAO: boolean;
@@ -218,13 +232,33 @@ export class PostProcessingPipeline {
   }
 
   public applyMaxRenderQuality(): void {
+    this.renderFullRes = true;
     this.gtaoDebugAO = false;
     this.gtaoPass.output = GTAOPass.OUTPUT.Default;
     this.gtaoPass.enabled = true;
-    this.gtaoPass.blendIntensity = Math.max(0.85, this.gtaoPass.blendIntensity);
+    this.gtaoPass.blendIntensity = Math.max(0.92, this.gtaoPass.blendIntensity);
+    // Cinema-grade 24-sample GTAO & 16-sample Poisson denoise strictly for offline render
+    this.gtaoPass.updateGtaoMaterial({
+      radius: 0.38,
+      distanceExponent: 1.5,
+      thickness: 1.0,
+      scale: 1.2,
+      samples: 24,
+      distanceFallOff: 1.0
+    });
+    this.gtaoPass.updatePdMaterial({
+      lumaPhi: 10,
+      depthPhi: 2,
+      normalPhi: 3,
+      radius: 4,
+      radiusExponent: 2,
+      rings: 2,
+      samples: 16
+    });
     this.bloomPass.enabled = true;
+    this.bloomPass.strength = Math.max(0.42, this.bloomPass.strength);
     this.atmospherePass.enabled = true;
-    this.atmospherePass.uniforms.uChromatic.value = 0.00075;
+    this.atmospherePass.uniforms.uChromatic.value = 0.00085;
   }
 
   public restoreState(state: {
@@ -236,10 +270,28 @@ export class PostProcessingPipeline {
     atmosphereEnabled: boolean;
     chromatic: number;
   }): void {
+    this.renderFullRes = false;
     this.gtaoEnabled = state.gtaoEnabled;
     this.gtaoDebugAO = state.gtaoDebugAO;
     this.gtaoPass.enabled = state.gtaoEnabled || state.gtaoDebugAO;
     this.gtaoPass.blendIntensity = state.gtaoIntensity;
+    this.gtaoPass.updateGtaoMaterial({
+      radius: 0.36,
+      distanceExponent: 1.5,
+      thickness: 1.0,
+      scale: 1.18,
+      samples: this.quality.gtaoSamples,
+      distanceFallOff: 1.0
+    });
+    this.gtaoPass.updatePdMaterial({
+      lumaPhi: 10,
+      depthPhi: 2,
+      normalPhi: 3,
+      radius: 4,
+      radiusExponent: 2,
+      rings: this.quality.gtaoPdRings,
+      samples: this.quality.gtaoPdSamples
+    });
     this.bloomPass.enabled = state.bloomEnabled;
     this.bloomPass.strength = state.bloomStrength;
     this.atmospherePass.enabled = state.atmosphereEnabled;
@@ -250,11 +302,13 @@ export class PostProcessingPipeline {
   private applyScaledPassSizes(width: number, height: number, pixelRatio: number): void {
     const bufW = Math.max(1, Math.floor(width * pixelRatio));
     const bufH = Math.max(1, Math.floor(height * pixelRatio));
-    const gtaoW = Math.max(1, Math.floor(bufW * this.quality.gtaoScale));
-    const gtaoH = Math.max(1, Math.floor(bufH * this.quality.gtaoScale));
+    const gtaoScale = this.renderFullRes ? 1.0 : this.quality.gtaoScale;
+    const bloomScale = this.renderFullRes ? 1.0 : this.quality.bloomScale;
+    const gtaoW = Math.max(1, Math.floor(bufW * gtaoScale));
+    const gtaoH = Math.max(1, Math.floor(bufH * gtaoScale));
     this.gtaoPass.setSize(gtaoW, gtaoH);
-    const bloomW = Math.max(1, Math.floor(bufW * this.quality.bloomScale));
-    const bloomH = Math.max(1, Math.floor(bufH * this.quality.bloomScale));
+    const bloomW = Math.max(1, Math.floor(bufW * bloomScale));
+    const bloomH = Math.max(1, Math.floor(bufH * bloomScale));
     this.bloomPass.setSize(bloomW, bloomH);
   }
 

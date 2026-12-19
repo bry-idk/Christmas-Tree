@@ -420,10 +420,12 @@ window.addEventListener('resize', () => {
   }
 });
 
-// 9:16 Photo Export & Offline 2K Max-Quality Video Renderer
-const PORTRAIT_TARGET_Y = 3.1;
-const PORTRAIT_CAM_DIST = 15.0;
-const PORTRAIT_CAM_Y = 4.65;
+// 9:16 Photo Export & Offline 2K Cinema Video Renderer
+const PORTRAIT_TARGET_Y = 2.85;
+const PORTRAIT_CAM_DIST = 13.0;
+const PORTRAIT_CAM_Y = 4.15;
+const VIDEO_DURATION_SECONDS = 15;
+const VIDEO_FPS = 30;
 
 const btnSavePhoto = document.getElementById('btn-save-photo') as HTMLButtonElement;
 const btnRecordVideo = document.getElementById('btn-record-video') as HTMLButtonElement;
@@ -519,7 +521,7 @@ btnRecordVideo.addEventListener('click', async () => {
   btnRecordVideo.disabled = true;
   renderPctEl.textContent = '0%';
   renderBarFillEl.style.width = '0%';
-  renderMetaEl.textContent = 'Calidad máxima · GTAO + Bloom + Niebla';
+  renderMetaEl.textContent = 'Preparando render 2K (15s · Calidad Cinema)…';
   renderOverlayEl.classList.remove('hidden');
 
   // Pause live animation loop during offline max-quality render
@@ -539,24 +541,35 @@ btnRecordVideo.addEventListener('click', async () => {
   const prevFogVal = parseFloat(rngFog.value);
   const prevParticlesOn = chkParticles.checked;
   const startAzimuth = Math.atan2(prevPos.x - prevTarget.x, prevPos.z - prevTarget.z);
+  // Match exact live OrbitControls autoRotate angular velocity (rad/s)
+  const normalOmega = ((2 * Math.PI) / 60) * sceneMgr.controls.autoRotateSpeed;
 
-  // Engage maximum graphics quality for the 2K render
+  // Engage RENDER-ONLY cinema upgrades (4K soft shadows, 24-sample full-res GTAO, full-res Bloom,
+  // full iridescence/sheen + 3rd prismatic diamond sparkle layer, bokeh orbs, emerald bounce light & extra grass)
   post.applyMaxRenderQuality();
   sceneMgr.setFogMultiplier(1.8);
   atmosphere.setFogDensityScale(1.8);
   grass.setFog(sceneMgr.fog.color, sceneMgr.fog.density);
   atmosphere.setParticlesEnabled(true);
-  sceneMgr.requestShadowUpdate();
+  tree.setRenderCinemaMode(true);
+  sceneMgr.setCinemaRenderLighting(true);
 
-  let pulseTriggered = false;
+  const { RenderCinemaFX } = await import('./scene/RenderCinemaFX');
+  const cinemaFx = new RenderCinemaFX(sceneMgr.fog.color, sceneMgr.fog.density);
+  sceneMgr.scene.add(cinemaFx.group);
+  sceneMgr.scene.add(cinemaFx.fxGroup);
+  post.addTemporaryFxGroup(cinemaFx.fxGroup);
+
+  let pulse1Triggered = false;
+  let pulse2Triggered = false;
   let lastConfiguredW = 0;
   let lastConfiguredH = 0;
 
   try {
     const result = await renderVideo2K9x16({
       sourceCanvas: canvas,
-      durationSeconds: 8,
-      fps: 30,
+      durationSeconds: VIDEO_DURATION_SECONDS,
+      fps: VIDEO_FPS,
       maxTextureSize: sceneMgr.renderer.capabilities.maxTextureSize,
       signal: renderAbortCtrl.signal,
       renderFrameAt: (timeSeconds, deltaSeconds, width, height, copyNow) => {
@@ -572,41 +585,48 @@ btnRecordVideo.addEventListener('click', async () => {
           sceneMgr.requestShadowUpdate();
         }
 
-        // Gentle cinematic showcase orbit starting from user's angle + magic pulse at 1.5s
-        const progress = timeSeconds / 8;
-        const azimuth = startAzimuth + progress * Math.PI * 0.78;
-        const camY = PORTRAIT_CAM_Y + Math.sin(progress * Math.PI) * 0.25;
+        // Exact normal OrbitControls rotation speed & steady closer camera
+        const azimuth = startAzimuth - timeSeconds * normalOmega;
         sceneMgr.controls.target.set(0, PORTRAIT_TARGET_Y, 0);
         sceneMgr.camera.position.set(
           Math.sin(azimuth) * PORTRAIT_CAM_DIST,
-          camY,
+          PORTRAIT_CAM_Y,
           Math.cos(azimuth) * PORTRAIT_CAM_DIST
         );
         sceneMgr.camera.lookAt(0, PORTRAIT_TARGET_Y, 0);
 
-        if (!pulseTriggered && timeSeconds >= 1.5) {
-          pulseTriggered = true;
+        if (!pulse1Triggered && timeSeconds >= 2.5) {
+          pulse1Triggered = true;
           tree.triggerMagicPulse();
           pedestal.triggerMagicPulse();
           atmosphere.triggerMagicPulse();
           grass.triggerMagicPulse();
+          cinemaFx.triggerMagicPulse();
+        } else if (!pulse2Triggered && timeSeconds >= 9.5) {
+          pulse2Triggered = true;
+          tree.triggerMagicPulse();
+          pedestal.triggerMagicPulse();
+          atmosphere.triggerMagicPulse();
+          grass.triggerMagicPulse();
+          cinemaFx.triggerMagicPulse();
         }
 
-        // Update animated elements deterministically at exact 30fps steps
-        sceneMgr.starPointLight.intensity = 3.6 + Math.sin(timeSeconds * 2.6) * 0.42 + Math.sin(timeSeconds * 5.7) * 0.18;
+        // Update all scene + render-only cinema elements deterministically at 30fps
+        sceneMgr.starPointLight.intensity = 3.8 + Math.sin(timeSeconds * 2.6) * 0.45 + Math.sin(timeSeconds * 5.7) * 0.2;
         for (let i = 0; i < sceneMgr.canopyLights.length; i++) {
           const light = sceneMgr.canopyLights[i];
           const ang = timeSeconds * (0.28 + i * 0.08) + (i * Math.PI * 2) / sceneMgr.canopyLights.length;
           const y = 1.45 + i * 0.95 + Math.sin(timeSeconds * 0.9 + i) * 0.22;
           const radius = 2.15 - i * 0.3;
           light.position.set(Math.cos(ang) * radius, y, Math.sin(ang) * radius);
-          light.intensity = 1.35 + Math.sin(timeSeconds * 1.7 + i * 2.1) * 0.3;
+          light.intensity = 1.55 + Math.sin(timeSeconds * 1.7 + i * 2.1) * 0.35;
         }
         tree.update(timeSeconds, deltaSeconds);
         const dropMoving = pedestal.update(timeSeconds, deltaSeconds);
         if (dropMoving) sceneMgr.requestShadowUpdate();
         grass.update(timeSeconds, deltaSeconds);
         atmosphere.update(timeSeconds, deltaSeconds);
+        cinemaFx.update(timeSeconds, deltaSeconds);
 
         post.render();
         copyNow();
@@ -614,11 +634,11 @@ btnRecordVideo.addEventListener('click', async () => {
       onProgress: (p) => {
         renderPctEl.textContent = `${p.percent}%`;
         renderBarFillEl.style.width = `${p.percent}%`;
-        renderMetaEl.textContent = `${p.width}×${p.height} · Frame ${p.frame}/${p.totalFrames} · Calidad máxima`;
+        renderMetaEl.textContent = `${p.width}×${p.height} · Frame ${p.frame}/${p.totalFrames} · Cinema 2K`;
       }
     });
 
-    showCaptureToast(`Video 2K listo (${result.width}×${result.height})`);
+    showCaptureToast(`Video 2K (15s) listo (${result.width}×${result.height})`);
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       showCaptureToast('Render cancelado');
@@ -627,7 +647,15 @@ btnRecordVideo.addEventListener('click', async () => {
       showCaptureToast(msg);
     }
   } finally {
-    // Restore exact live quality, camera, controls, and viewport
+    // Remove & dispose all render-only cinema extras immediately so live performance is untouched
+    post.removeTemporaryFxGroup(cinemaFx.fxGroup);
+    sceneMgr.scene.remove(cinemaFx.group);
+    sceneMgr.scene.remove(cinemaFx.fxGroup);
+    cinemaFx.dispose();
+
+    // Restore exact live quality, shadows, material flags, camera, controls, and viewport
+    tree.setRenderCinemaMode(false);
+    sceneMgr.setCinemaRenderLighting(false);
     post.restoreState(prevPostState);
     sceneMgr.setFogMultiplier(prevFogVal);
     atmosphere.setFogDensityScale(prevFogVal);
