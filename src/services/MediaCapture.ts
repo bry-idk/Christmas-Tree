@@ -18,6 +18,7 @@ export interface RenderVideoOptions {
   durationSeconds?: number;
   fps?: number;
   maxTextureSize?: number;
+  includeOverlay?: boolean;
   signal?: AbortSignal;
   renderFrameAt: (
     timeSeconds: number,
@@ -128,9 +129,12 @@ export async function ensureEditorialFontLoaded(): Promise<void> {
 export async function exportPhoto9x16(
   sourceCanvas: HTMLCanvasElement,
   isMobile: boolean,
+  includeOverlay = true,
   renderPortrait?: (width: number, height: number, captureNow: () => void) => void
 ): Promise<CaptureResult> {
-  await ensureEditorialFontLoaded();
+  if (includeOverlay) {
+    await ensureEditorialFontLoaded();
+  }
 
   const outW = isMobile ? 1080 : 1440;
   const outH = isMobile ? 1920 : 2560;
@@ -147,7 +151,9 @@ export async function exportPhoto9x16(
     ctx.fillStyle = '#090314';
     ctx.fillRect(0, 0, outW, outH);
     drawCover9x16(ctx, sourceCanvas, outW, outH, 0.5);
-    drawSignatureOverlay(ctx, outW, outH);
+    if (includeOverlay) {
+      drawSignatureOverlay(ctx, outW, outH);
+    }
   };
 
   if (renderPortrait) {
@@ -164,7 +170,8 @@ export async function exportPhoto9x16(
           return;
         }
         const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-        const filename = `arbol-de-bry-9x16-${stamp}.png`;
+        const suffix = includeOverlay ? '' : '-clean';
+        const filename = `arbol-de-bry-9x16${suffix}-${stamp}.png`;
         triggerDownload(blob, filename);
         resolve({ filename, width: outW, height: outH, mimeType: 'image/png' });
       },
@@ -204,10 +211,10 @@ async function pickWebCodecsConfig(
   // Try true 2K 9:16 (1440x2560) first, gracefully falling back to 1080x1920 only if hardware caps codec level
   const sizeOptions: Array<{ w: number; h: number; bitrate: number }> = [];
   if (maxTextureSize >= 2560) {
-    sizeOptions.push({ w: 1440, h: 2560, bitrate: 16_000_000 });
+    sizeOptions.push({ w: 1440, h: 2560, bitrate: 20_000_000 });
   }
   if (maxTextureSize >= 1920) {
-    sizeOptions.push({ w: 1080, h: 1920, bitrate: 10_000_000 });
+    sizeOptions.push({ w: 1080, h: 1920, bitrate: 12_000_000 });
   }
 
   const codecs = [
@@ -244,7 +251,10 @@ async function pickWebCodecsConfig(
 const nextTick = () => new Promise<void>((r) => window.setTimeout(r, 0));
 
 export async function renderVideo2K9x16(opts: RenderVideoOptions): Promise<CaptureResult> {
-  await ensureEditorialFontLoaded();
+  const includeOverlay = opts.includeOverlay !== false;
+  if (includeOverlay) {
+    await ensureEditorialFontLoaded();
+  }
 
   const durationSeconds = opts.durationSeconds ?? 15;
   const fps = opts.fps ?? 30;
@@ -265,6 +275,7 @@ export async function renderVideo2K9x16(opts: RenderVideoOptions): Promise<Captu
   }
 
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  const suffix = includeOverlay ? '' : '-clean';
 
   // Primary path: Offline exact-FPS H.264 MP4 via WebCodecs + mp4-muxer (lazy loaded!)
   if (wc) {
@@ -313,7 +324,9 @@ export async function renderVideo2K9x16(opts: RenderVideoOptions): Promise<Captu
           outCtx.fillStyle = '#090314';
           outCtx.fillRect(0, 0, outW, outH);
           drawCover9x16(outCtx, opts.sourceCanvas, outW, outH, 0.5);
-          drawSignatureOverlay(outCtx, outW, outH);
+          if (includeOverlay) {
+            drawSignatureOverlay(outCtx, outW, outH);
+          }
         });
 
         const timestampUs = Math.round((i * 1_000_000) / fps);
@@ -346,7 +359,7 @@ export async function renderVideo2K9x16(opts: RenderVideoOptions): Promise<Captu
       muxer.finalize();
 
       const blob = new Blob([target.buffer], { type: 'video/mp4' });
-      const filename = `arbol-de-bry-2k-${outW}x${outH}-${stamp}.mp4`;
+      const filename = `arbol-de-bry-2k${suffix}-${outW}x${outH}-${stamp}.mp4`;
       triggerDownload(blob, filename);
       return { filename, width: outW, height: outH, mimeType: 'video/mp4' };
     } finally {
@@ -370,7 +383,7 @@ export async function renderVideo2K9x16(opts: RenderVideoOptions): Promise<Captu
   const track = stream.getVideoTracks()[0] as MediaStreamTrack & { requestFrame?: () => void };
   const recorder = new MediaRecorder(stream, {
     mimeType: fallbackMime.mimeType,
-    videoBitsPerSecond: 12_000_000
+    videoBitsPerSecond: 16_000_000
   });
   const chunks: Blob[] = [];
   recorder.ondataavailable = (ev) => {
@@ -388,7 +401,9 @@ export async function renderVideo2K9x16(opts: RenderVideoOptions): Promise<Captu
         outCtx.fillStyle = '#090314';
         outCtx.fillRect(0, 0, outW, outH);
         drawCover9x16(outCtx, opts.sourceCanvas, outW, outH, 0.5);
-        drawSignatureOverlay(outCtx, outW, outH);
+        if (includeOverlay) {
+          drawSignatureOverlay(outCtx, outW, outH);
+        }
       });
       if (typeof track.requestFrame === 'function') {
         track.requestFrame();
@@ -416,7 +431,7 @@ export async function renderVideo2K9x16(opts: RenderVideoOptions): Promise<Captu
         reject(new Error('No se pudo generar el video.'));
         return;
       }
-      const filename = `arbol-de-bry-2k-${outW}x${outH}-${stamp}.${fallbackMime.ext}`;
+      const filename = `arbol-de-bry-2k${suffix}-${outW}x${outH}-${stamp}.${fallbackMime.ext}`;
       triggerDownload(blob, filename);
       resolve({ filename, width: outW, height: outH, mimeType: fallbackMime.mimeType });
     };

@@ -390,20 +390,31 @@ export class MagicalTree {
           vec3 sparkleColor1 = mix(vec3(1.0, 0.94, 1.0), vec3(0.88, 0.78, 1.0), fract(rnd1 * 5.7));
           vec3 sparkleColor2 = mix(vec3(1.0, 0.95, 1.0), vec3(1.0, 0.90, 0.68), fract(rnd2 * 7.3));
 
-          // Render-only 3rd ultra-fine prismatic diamond dust layer + richer Fresnel glow
+          // Render-only 3rd & 4th ultra-fine prismatic diamond dust layers + carved backlit crystal glow
           vec3 cinemaExtra = vec3(0.0);
           if (uRenderDetail > 0.5) {
             vec3 microGrid = vWorldPos * 58.0 + vec3(11.3, 6.1, 3.7);
             vec3 microCell = floor(microGrid);
             float rnd3 = hash31(microCell);
-            if (rnd3 > 0.87) {
+            if (rnd3 > 0.85) {
               vec3 microLocal = fract(microGrid) - 0.5;
               float pin3 = smoothstep(0.30, 0.02, length(microLocal));
               float tw3 = 0.25 + 0.75 * (sin(uTime * (3.1 + rnd3 * 4.5) + rnd3 * 55.0) * 0.5 + 0.5);
               vec3 prismCol = 0.72 + 0.28 * cos(6.28318 * (fract(rnd3 * 9.3 + uTime * 0.12) + vec3(0.0, 0.33, 0.67)));
-              cinemaExtra += prismCol * pin3 * tw3 * 1.85;
+              cinemaExtra += prismCol * pin3 * tw3 * 2.15;
             }
-            cinemaExtra += uGlowColor * pow(1.0 - ndotv, 4.2) * 0.36;
+            vec3 dustGrid = vWorldPos * 86.0 + vec3(3.1, 17.4, 9.2);
+            vec3 dustCell = floor(dustGrid);
+            float rnd4 = hash31(dustCell);
+            if (rnd4 > 0.88) {
+              vec3 dustLocal = fract(dustGrid) - 0.5;
+              float pin4 = smoothstep(0.28, 0.0, length(dustLocal));
+              float viewGlint = pow(max(0.0, sin(dot(vWorldPos, viewDirW) * 18.0 + rnd4 * 37.0)), 4.0);
+              cinemaExtra += vec3(1.0, 0.96, 1.0) * pin4 * (0.35 + 0.95 * viewGlint) * 1.95;
+            }
+            // Internal backlit amethyst caustic rim glow
+            cinemaExtra += uGlowColor * pow(1.0 - ndotv, 3.5) * 0.46;
+            cinemaExtra += vec3(0.85, 0.58, 1.0) * smoothstep(0.08, 0.22, localY) * (1.0 - smoothstep(0.22, 0.45, localY)) * 0.14;
           }
 
           // Idle subtle ascending aurora shimmer + interactive Magic Pulse wave

@@ -424,11 +424,15 @@ window.addEventListener('resize', () => {
 const PORTRAIT_TARGET_Y = 2.85;
 const PORTRAIT_CAM_DIST = 13.0;
 const PORTRAIT_CAM_Y = 4.15;
+const CLEAN_TARGET_Y = 2.45;
+const CLEAN_CAM_DIST = 12.6;
+const CLEAN_CAM_Y = 3.85;
 const VIDEO_DURATION_SECONDS = 15;
 const VIDEO_FPS = 30;
 
 const btnSavePhoto = document.getElementById('btn-save-photo') as HTMLButtonElement;
 const btnRecordVideo = document.getElementById('btn-record-video') as HTMLButtonElement;
+const chkCleanExport = document.getElementById('chk-clean-export') as HTMLInputElement;
 const renderOverlayEl = document.getElementById('render-overlay')!;
 const renderPctEl = document.getElementById('render-pct')!;
 const renderBarFillEl = document.getElementById('render-bar-fill')!;
@@ -449,61 +453,102 @@ function showCaptureToast(message: string): void {
   }, 3400);
 }
 
-function renderPortraitFrame(width: number, height: number, captureNow: () => void): void {
+btnSavePhoto.addEventListener('click', async () => {
+  hideTooltip();
+  if (isRenderingVideo) return;
+  const includeOverlay = !chkCleanExport.checked;
+  const targetY = includeOverlay ? PORTRAIT_TARGET_Y : CLEAN_TARGET_Y;
+  const camDist = includeOverlay ? PORTRAIT_CAM_DIST : CLEAN_CAM_DIST;
+  const camY = includeOverlay ? PORTRAIT_CAM_Y : CLEAN_CAM_Y;
+
+  btnSavePhoto.disabled = true;
+  btnRecordVideo.disabled = true;
+
   const prevW = window.innerWidth;
   const prevH = window.innerHeight;
   const prevPr = sceneMgr.renderer.getPixelRatio();
   const prevAspect = sceneMgr.camera.aspect;
   const prevPos = sceneMgr.camera.position.clone();
   const prevTarget = sceneMgr.controls.target.clone();
+  const prevPostState = post.snapshotState();
+  const prevFogVal = parseFloat(rngFog.value);
+  const prevParticlesOn = chkParticles.checked;
+  const azimuth = Math.atan2(prevPos.x - prevTarget.x, prevPos.z - prevTarget.z);
 
-  const offset = prevPos.clone().sub(prevTarget);
-  const azimuth = Math.atan2(offset.x, offset.z);
+  const { RenderCinemaFX } = await import('./scene/RenderCinemaFX');
+  const cinemaFx = new RenderCinemaFX(sceneMgr.fog.color, sceneMgr.fog.density);
 
-  sceneMgr.camera.aspect = width / height;
-  sceneMgr.camera.updateProjectionMatrix();
-  sceneMgr.controls.target.set(0, PORTRAIT_TARGET_Y, 0);
-  sceneMgr.camera.position.set(
-    Math.sin(azimuth) * PORTRAIT_CAM_DIST,
-    PORTRAIT_CAM_Y,
-    Math.cos(azimuth) * PORTRAIT_CAM_DIST
-  );
-  sceneMgr.camera.lookAt(0, PORTRAIT_TARGET_Y, 0);
+  try {
+    // Engage full Cinema Ultra mode strictly for this 1-frame 9:16 photo capture
+    post.applyMaxRenderQuality();
+    sceneMgr.setFogMultiplier(1.8);
+    atmosphere.setFogDensityScale(1.8);
+    grass.setFog(sceneMgr.fog.color, sceneMgr.fog.density);
+    atmosphere.setParticlesEnabled(true);
+    tree.setRenderCinemaMode(true);
+    sceneMgr.setCinemaRenderLighting(true);
 
-  sceneMgr.renderer.setPixelRatio(1);
-  sceneMgr.renderer.setSize(width, height, false);
-  atmosphere.setPixelRatio(1);
-  post.resize(width, height, 1);
-  post.render();
+    sceneMgr.scene.add(cinemaFx.group);
+    sceneMgr.scene.add(cinemaFx.fxGroup);
+    post.addTemporaryFxGroup(cinemaFx.fxGroup);
+    cinemaFx.update(clock.elapsedTime, 1 / 30);
 
-  captureNow();
+    const res = await exportPhoto9x16(
+      canvas,
+      quality.isMobile,
+      includeOverlay,
+      (width, height, captureNow) => {
+        sceneMgr.camera.aspect = width / height;
+        sceneMgr.camera.updateProjectionMatrix();
+        sceneMgr.controls.target.set(0, targetY, 0);
+        sceneMgr.camera.position.set(Math.sin(azimuth) * camDist, camY, Math.cos(azimuth) * camDist);
+        sceneMgr.camera.lookAt(0, targetY, 0);
 
-  // Restore exact live viewport immediately
-  sceneMgr.camera.aspect = prevAspect;
-  sceneMgr.camera.updateProjectionMatrix();
-  sceneMgr.camera.position.copy(prevPos);
-  sceneMgr.controls.target.copy(prevTarget);
-  sceneMgr.camera.lookAt(prevTarget);
-  sceneMgr.renderer.setPixelRatio(prevPr);
-  sceneMgr.renderer.setSize(prevW, prevH, false);
-  atmosphere.setPixelRatio(prevPr);
-  post.resize(prevW, prevH, prevPr);
-  post.render();
-}
+        sceneMgr.renderer.setPixelRatio(1);
+        sceneMgr.renderer.setSize(width, height, false);
+        atmosphere.setPixelRatio(1);
+        post.resize(width, height, 1);
+        sceneMgr.requestShadowUpdate();
+        post.render();
 
-btnSavePhoto.addEventListener('click', () => {
-  hideTooltip();
-  if (isRenderingVideo) return;
-  btnSavePhoto.disabled = true;
-  void exportPhoto9x16(canvas, quality.isMobile, renderPortraitFrame)
-    .then((res) => showCaptureToast(`Foto 9:16 guardada (${res.width}×${res.height})`))
-    .catch((err) => {
-      const msg = err instanceof Error ? err.message : 'No se pudo guardar la foto.';
-      showCaptureToast(msg);
-    })
-    .finally(() => {
-      btnSavePhoto.disabled = false;
-    });
+        captureNow();
+      }
+    );
+
+    const tag = includeOverlay ? '' : ' limpia';
+    showCaptureToast(`Foto 9:16${tag} guardada (${res.width}×${res.height})`);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'No se pudo guardar la foto.';
+    showCaptureToast(msg);
+  } finally {
+    post.removeTemporaryFxGroup(cinemaFx.fxGroup);
+    sceneMgr.scene.remove(cinemaFx.group);
+    sceneMgr.scene.remove(cinemaFx.fxGroup);
+    cinemaFx.dispose();
+
+    tree.setRenderCinemaMode(false);
+    sceneMgr.setCinemaRenderLighting(false);
+    post.restoreState(prevPostState);
+    sceneMgr.setFogMultiplier(prevFogVal);
+    atmosphere.setFogDensityScale(prevFogVal);
+    grass.setFog(sceneMgr.fog.color, sceneMgr.fog.density);
+    atmosphere.setParticlesEnabled(prevParticlesOn);
+
+    sceneMgr.camera.aspect = prevAspect;
+    sceneMgr.camera.updateProjectionMatrix();
+    sceneMgr.camera.position.copy(prevPos);
+    sceneMgr.controls.target.copy(prevTarget);
+    sceneMgr.camera.lookAt(prevTarget);
+    sceneMgr.renderer.setPixelRatio(prevPr);
+    sceneMgr.renderer.setSize(prevW, prevH, false);
+    atmosphere.setPixelRatio(prevPr);
+    post.resize(prevW, prevH, prevPr);
+    sceneMgr.requestShadowUpdate();
+    post.render();
+
+    btnSavePhoto.disabled = false;
+    btnRecordVideo.disabled = false;
+  }
 });
 
 btnCancelRender.addEventListener('click', () => {
@@ -514,6 +559,11 @@ btnRecordVideo.addEventListener('click', async () => {
   hideTooltip();
   if (isRenderingVideo) return;
 
+  const includeOverlay = !chkCleanExport.checked;
+  const targetY = includeOverlay ? PORTRAIT_TARGET_Y : CLEAN_TARGET_Y;
+  const camDist = includeOverlay ? PORTRAIT_CAM_DIST : CLEAN_CAM_DIST;
+  const camY = includeOverlay ? PORTRAIT_CAM_Y : CLEAN_CAM_Y;
+
   isRenderingVideo = true;
   renderAbortCtrl = new AbortController();
   studioDrawer.classList.add('hidden');
@@ -521,7 +571,9 @@ btnRecordVideo.addEventListener('click', async () => {
   btnRecordVideo.disabled = true;
   renderPctEl.textContent = '0%';
   renderBarFillEl.style.width = '0%';
-  renderMetaEl.textContent = 'Preparando render 2K (15s · Calidad Cinema)…';
+  renderMetaEl.textContent = includeOverlay
+    ? 'Preparando render Cinema Ultra (15s)…'
+    : 'Preparando render limpio sin texto (15s)…';
   renderOverlayEl.classList.remove('hidden');
 
   // Pause live animation loop during offline max-quality render
@@ -544,8 +596,9 @@ btnRecordVideo.addEventListener('click', async () => {
   // Match exact live OrbitControls autoRotate angular velocity (rad/s)
   const normalOmega = ((2 * Math.PI) / 60) * sceneMgr.controls.autoRotateSpeed;
 
-  // Engage RENDER-ONLY cinema upgrades (4K soft shadows, 24-sample full-res GTAO, full-res Bloom,
-  // full iridescence/sheen + 3rd prismatic diamond sparkle layer, bokeh orbs, emerald bounce light & extra grass)
+  // Engage RENDER-ONLY Cinema Ultra upgrades (4x MSAA, 4K soft shadows, 32-sample full-res GTAO,
+  // full-res Bloom, filmic contrast/saturation, 3rd+4th diamond sparkle layers, volumetric star rays,
+  // 220 bokeh orbs, 220 emerald meadow fireflies, 3-point accent lights & +3400 hero grass blades)
   post.applyMaxRenderQuality();
   sceneMgr.setFogMultiplier(1.8);
   atmosphere.setFogDensityScale(1.8);
@@ -571,6 +624,7 @@ btnRecordVideo.addEventListener('click', async () => {
       durationSeconds: VIDEO_DURATION_SECONDS,
       fps: VIDEO_FPS,
       maxTextureSize: sceneMgr.renderer.capabilities.maxTextureSize,
+      includeOverlay,
       signal: renderAbortCtrl.signal,
       renderFrameAt: (timeSeconds, deltaSeconds, width, height, copyNow) => {
         if (width !== lastConfiguredW || height !== lastConfiguredH) {
@@ -587,13 +641,13 @@ btnRecordVideo.addEventListener('click', async () => {
 
         // Exact normal OrbitControls rotation speed & steady closer camera
         const azimuth = startAzimuth - timeSeconds * normalOmega;
-        sceneMgr.controls.target.set(0, PORTRAIT_TARGET_Y, 0);
+        sceneMgr.controls.target.set(0, targetY, 0);
         sceneMgr.camera.position.set(
-          Math.sin(azimuth) * PORTRAIT_CAM_DIST,
-          PORTRAIT_CAM_Y,
-          Math.cos(azimuth) * PORTRAIT_CAM_DIST
+          Math.sin(azimuth) * camDist,
+          camY,
+          Math.cos(azimuth) * camDist
         );
-        sceneMgr.camera.lookAt(0, PORTRAIT_TARGET_Y, 0);
+        sceneMgr.camera.lookAt(0, targetY, 0);
 
         if (!pulse1Triggered && timeSeconds >= 2.5) {
           pulse1Triggered = true;
@@ -634,16 +688,18 @@ btnRecordVideo.addEventListener('click', async () => {
       onProgress: (p) => {
         renderPctEl.textContent = `${p.percent}%`;
         renderBarFillEl.style.width = `${p.percent}%`;
-        renderMetaEl.textContent = `${p.width}×${p.height} · Frame ${p.frame}/${p.totalFrames} · Cinema 2K`;
+        const modeTag = includeOverlay ? 'Cinema Ultra' : 'Sin texto · Cinema Ultra';
+        renderMetaEl.textContent = `${p.width}×${p.height} · Frame ${p.frame}/${p.totalFrames} · ${modeTag}`;
       }
     });
 
-    showCaptureToast(`Video 2K (15s) listo (${result.width}×${result.height})`);
+    const tag = includeOverlay ? '' : ' limpio';
+    showCaptureToast(`Video${tag} (15s) listo (${result.width}×${result.height})`);
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       showCaptureToast('Render cancelado');
     } else {
-      const msg = err instanceof Error ? err.message : 'No se pudo renderizar el video 2K.';
+      const msg = err instanceof Error ? err.message : 'No se pudo renderizar el video.';
       showCaptureToast(msg);
     }
   } finally {
@@ -653,7 +709,7 @@ btnRecordVideo.addEventListener('click', async () => {
     sceneMgr.scene.remove(cinemaFx.fxGroup);
     cinemaFx.dispose();
 
-    // Restore exact live quality, shadows, material flags, camera, controls, and viewport
+    // Restore exact live quality, MSAA, shadows, material flags, camera, controls, and viewport
     tree.setRenderCinemaMode(false);
     sceneMgr.setCinemaRenderLighting(false);
     post.restoreState(prevPostState);

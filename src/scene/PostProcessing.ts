@@ -11,7 +11,9 @@ const FinalAtmosphereShader = {
   uniforms: {
     tDiffuse: { value: null },
     uVignette: { value: 0.36 },
-    uChromatic: { value: 0.00075 }
+    uChromatic: { value: 0.00075 },
+    uContrast: { value: 1.0 },
+    uSaturation: { value: 1.0 }
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -24,6 +26,8 @@ const FinalAtmosphereShader = {
     uniform sampler2D tDiffuse;
     uniform float uVignette;
     uniform float uChromatic;
+    uniform float uContrast;
+    uniform float uSaturation;
     varying vec2 vUv;
 
     float ign(vec2 p) {
@@ -47,6 +51,13 @@ const FinalAtmosphereShader = {
         col = texture2D(tDiffuse, vUv).rgb;
       }
 
+      // Render-only cinema contrast & jewel saturation lift (no-op at 1.0 / 1.0 live)
+      if (uContrast > 1.001 || uSaturation > 1.001) {
+        float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col = mix(vec3(luma), col, uSaturation);
+        col = max(vec3(0.0), (col - 0.5) * uContrast + 0.5);
+      }
+
       // Gentle twilight vignette keeping center crisp and luminous
       float vig = 1.0 - smoothstep(0.42, 0.92, dist) * uVignette;
       col *= vig;
@@ -66,6 +77,7 @@ export class PostProcessingPipeline {
   public readonly atmospherePass: ShaderPass;
   public readonly outputPass: OutputPass;
 
+  private readonly renderer: THREE.WebGLRenderer;
   private readonly fxGroups: THREE.Object3D[];
   private readonly prevFxVis: boolean[];
   private readonly quality: QualityProfile;
@@ -82,6 +94,7 @@ export class PostProcessingPipeline {
     height: number,
     quality: QualityProfile
   ) {
+    this.renderer = renderer;
     this.fxGroups = fxGroups;
     this.prevFxVis = new Array<boolean>(fxGroups.length);
     this.quality = quality;
@@ -217,8 +230,14 @@ export class PostProcessingPipeline {
     gtaoIntensity: number;
     bloomEnabled: boolean;
     bloomStrength: number;
+    bloomRadius: number;
+    bloomThreshold: number;
     atmosphereEnabled: boolean;
     chromatic: number;
+    vignette: number;
+    contrast: number;
+    saturation: number;
+    samples: number;
   } {
     return {
       gtaoEnabled: this.gtaoEnabled,
@@ -226,24 +245,41 @@ export class PostProcessingPipeline {
       gtaoIntensity: this.gtaoPass.blendIntensity,
       bloomEnabled: this.bloomPass.enabled,
       bloomStrength: this.bloomPass.strength,
+      bloomRadius: this.bloomPass.radius,
+      bloomThreshold: this.bloomPass.threshold,
       atmosphereEnabled: this.atmospherePass.enabled,
-      chromatic: this.atmospherePass.uniforms.uChromatic.value as number
+      chromatic: this.atmospherePass.uniforms.uChromatic.value as number,
+      vignette: this.atmospherePass.uniforms.uVignette.value as number,
+      contrast: this.atmospherePass.uniforms.uContrast.value as number,
+      saturation: this.atmospherePass.uniforms.uSaturation.value as number,
+      samples: this.composer.renderTarget1.samples
     };
   }
 
   public applyMaxRenderQuality(): void {
     this.renderFullRes = true;
+    // Enable true 4x MSAA on WebGL2 composer render targets strictly during offline render
+    if (this.renderer.capabilities.isWebGL2) {
+      const targetSamples = Math.min(4, this.renderer.capabilities.maxSamples || 4);
+      if (this.composer.renderTarget1.samples !== targetSamples) {
+        this.composer.renderTarget1.samples = targetSamples;
+        this.composer.renderTarget1.dispose();
+        this.composer.renderTarget2.samples = targetSamples;
+        this.composer.renderTarget2.dispose();
+      }
+    }
+
     this.gtaoDebugAO = false;
     this.gtaoPass.output = GTAOPass.OUTPUT.Default;
     this.gtaoPass.enabled = true;
-    this.gtaoPass.blendIntensity = Math.max(0.92, this.gtaoPass.blendIntensity);
-    // Cinema-grade 24-sample GTAO & 16-sample Poisson denoise strictly for offline render
+    this.gtaoPass.blendIntensity = Math.max(0.95, this.gtaoPass.blendIntensity);
+    // Cinema-grade 32-sample GTAO & 16-sample 2-ring Poisson denoise strictly for offline render
     this.gtaoPass.updateGtaoMaterial({
-      radius: 0.38,
+      radius: 0.42,
       distanceExponent: 1.5,
-      thickness: 1.0,
-      scale: 1.2,
-      samples: 24,
+      thickness: 1.05,
+      scale: 1.22,
+      samples: 32,
       distanceFallOff: 1.0
     });
     this.gtaoPass.updatePdMaterial({
@@ -256,9 +292,14 @@ export class PostProcessingPipeline {
       samples: 16
     });
     this.bloomPass.enabled = true;
-    this.bloomPass.strength = Math.max(0.42, this.bloomPass.strength);
+    this.bloomPass.strength = Math.max(0.48, this.bloomPass.strength);
+    this.bloomPass.radius = 0.62;
+    this.bloomPass.threshold = 0.80;
     this.atmospherePass.enabled = true;
-    this.atmospherePass.uniforms.uChromatic.value = 0.00085;
+    this.atmospherePass.uniforms.uChromatic.value = 0.00095;
+    this.atmospherePass.uniforms.uVignette.value = 0.42;
+    this.atmospherePass.uniforms.uContrast.value = 1.07;
+    this.atmospherePass.uniforms.uSaturation.value = 1.09;
   }
 
   public restoreState(state: {
@@ -267,10 +308,23 @@ export class PostProcessingPipeline {
     gtaoIntensity: number;
     bloomEnabled: boolean;
     bloomStrength: number;
+    bloomRadius: number;
+    bloomThreshold: number;
     atmosphereEnabled: boolean;
     chromatic: number;
+    vignette: number;
+    contrast: number;
+    saturation: number;
+    samples: number;
   }): void {
     this.renderFullRes = false;
+    if (this.composer.renderTarget1.samples !== state.samples) {
+      this.composer.renderTarget1.samples = state.samples;
+      this.composer.renderTarget1.dispose();
+      this.composer.renderTarget2.samples = state.samples;
+      this.composer.renderTarget2.dispose();
+    }
+
     this.gtaoEnabled = state.gtaoEnabled;
     this.gtaoDebugAO = state.gtaoDebugAO;
     this.gtaoPass.enabled = state.gtaoEnabled || state.gtaoDebugAO;
@@ -294,8 +348,13 @@ export class PostProcessingPipeline {
     });
     this.bloomPass.enabled = state.bloomEnabled;
     this.bloomPass.strength = state.bloomStrength;
+    this.bloomPass.radius = state.bloomRadius;
+    this.bloomPass.threshold = state.bloomThreshold;
     this.atmospherePass.enabled = state.atmosphereEnabled;
     this.atmospherePass.uniforms.uChromatic.value = state.chromatic;
+    this.atmospherePass.uniforms.uVignette.value = state.vignette;
+    this.atmospherePass.uniforms.uContrast.value = state.contrast;
+    this.atmospherePass.uniforms.uSaturation.value = state.saturation;
     this.syncGtaoOutputMode();
   }
 
